@@ -100,7 +100,7 @@ body:not(.fold) #toast{display:none}
 <div class="btns" id="modes">
 <button data-m="drag" class="on">Drag joint</button><button data-m="joint">Rotate joint</button><button data-m="body">Move body</button><button data-m="bodyrot">Turn body</button><button data-m="cam">Move camera</button><button data-m="camrot">Rotate camera</button>
 </div>
-<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the hips to move the body. The picked dot gets <b>arrows</b> (move along one line only) and <b>squares</b> (move flat, e.g. only forward/back and sideways). <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
+<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the middle dot of the hips to move the body; the dot between the shoulders bends the upper body; a shoulder dot moves only that shoulder (forward, back, a shrug); a hip dot tilts the hips (feet stay planted). Tap empty space to let go of a joint. The picked dot gets <b>arrows</b> (move along one line only) and <b>squares</b> (move flat, e.g. only forward/back and sideways). <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
 <p class="hint"><b>Tablet / phone</b>: one finger turns the stage, two fingers pinch and slide. Once you've used a pen, <b>only the pen poses</b> - fingers and your resting hand move the camera and never touch the figure (tap the ✎ chip to switch that off). Pen side button + drag = slide the stage.</p>
 <label class="chk"><input type="checkbox" id="plant" checked> Feet stay planted when I drag the hips</label>
 <label class="chk"><input type="checkbox" id="armBody" checked> Arrows turn with the body (off: with the stage)</label>
@@ -196,7 +196,7 @@ function J(name,parent,off,side){
   mk.renderOrder=999; mk.userData.joint=g; g.add(mk); markers.push(mk); g.userData.marker=mk; return g;
 }
 const pelvis=J('pelvis',root,[0,0.97,0],'c'), spine=J('spine',pelvis,[0,0.12,0],'c'),
-  chest=J('chest',spine,[0,0.25,0],'c'), neck=J('neck',chest,[0,0.15,0],'c'), head=J('head',neck,[0,0.08,0],'c');
+  chest=J('chest',spine,[0,0.25,0],'c'), neck=J('neck',chest,[0,0.1,0],'c'), head=J('head',neck,[0,0.13,0],'c');   // the neck dot = the point between the shoulders
 const skull=new THREE.Mesh(new THREE.SphereGeometry(0.11,24,16),mat(0xf0f0f0)); skull.position.y=0.11; head.add(skull);
 const nose=new THREE.Mesh(new THREE.ConeGeometry(0.03,0.07,12),mat(0xffc93c)); nose.rotation.x=Math.PI/2; nose.position.set(0,0.11,0.13); head.add(nose); sticks.push(skull,nose);
 const mHead=new THREE.Mesh(new THREE.SphereGeometry(0.1,28,20),MANN); mHead.scale.set(1,1.25,1.08); mHead.position.y=0.12; mHead.visible=false; head.add(mHead);
@@ -220,7 +220,7 @@ cue(head,sph(0.045),MANN,[0,0.045,0.06],[1,0.8,1]);             // chin / jaw
 for(const x of [1,-1]){
   cue(chest,sph(0.075),MANN,[0.068*x,-0.075,0.085],[1,0.75,0.55]);   // chest
   cue(chest,sph(0.07),MANN,[0.08*x,-0.05,-0.09],[1,1.15,0.4],[0,0,0.25*x]); // shoulder blades
-  cue(chest,new THREE.CylinderGeometry(0.012,0.012,0.13,8),MANN,[0.06*x,0.07,0.04],[1,1,1],[0,0,Math.PI/2-0.2*x]); // collarbones
+  cue(joints[x>0?'clav_L':'clav_R'],new THREE.CylinderGeometry(0.012,0.012,0.13,8),MANN,[0.06*x,-0.03,0.04],[1,1,1],[0,0,Math.PI/2-0.2*x]); // collarbones
 }
 cue(spine,new THREE.CylinderGeometry(0.014,0.014,0.34,8),DARK,[0,0.16,-0.128]); // spine ridge
 cue(spine,sph(0.014),DARK,[0,0.07,0.128]);                                     // navel
@@ -236,8 +236,11 @@ for(const s of ['L','R']){
   cue(joints['elbow_'+s],sph(0.03),DARK,[0,0,-0.04]); // elbow point
 }
 }
+/* collarbones: a joint (no dot) in the point between the shoulders; each shoulder hangs off its own, so one shoulder
+   can go forward / back / up without the other (dragging a shoulder turns only its collarbone) */
+function clavicle(s){ const g=new THREE.Group(); g.name='clav_'+s; g.position.set(0,0.1,0); chest.add(g); joints[g.name]=g; g.userData.rest=g.position.clone(); return g; }
 for(const [s,x] of [['L',1],['R',-1]]){
-  const sh=J('shoulder_'+s,chest,[0.17*x,0.1,0],s), el=J('elbow_'+s,sh,[0,-0.28,0],s), wr=J('wrist_'+s,el,[0,-0.25,0],s);
+  const sh=J('shoulder_'+s,clavicle(s),[0.17*x,0,0],s), el=J('elbow_'+s,sh,[0,-0.28,0],s), wr=J('wrist_'+s,el,[0,-0.25,0],s);
   limb(wr,new THREE.Vector3(0,-0.09,0),COL[s],0.03,'hand');
   const hp=J('hip_'+s,pelvis,[0.1*x,-0.05,0],s), kn=J('knee_'+s,hp,[0,-0.43,0],s), an=J('ankle_'+s,kn,[0,-0.42,0],s);
   limb(an,new THREE.Vector3(0,-0.04,0.15),COL[s],0.03,'foot');
@@ -245,7 +248,7 @@ for(const [s,x] of [['L',1],['R',-1]]){
 addCues();
 let styleM=false;
 function setStyle(m){ styleM=m; sticks.forEach(o=>o.visible=!m); manns.forEach(o=>o.visible=m); }
-const NICE={pelvis:'Hips (whole body)',spine:'Lower spine',chest:'Upper spine',neck:'Neck',head:'Head'};
+const NICE={clav_L:'Collarbone (left)',clav_R:'Collarbone (right)',pelvis:'Hips (whole body)',spine:'Lower spine',chest:'Upper spine',neck:'Neck',head:'Head'};
 const nice=n=>NICE[n]||n.replace(/_(L|R)/,(m,s)=>s==='L'?' (left)':' (right)').replace(/^./,c=>c.toUpperCase());
 
 /* ---------- shot camera ---------- */
@@ -276,11 +279,12 @@ const st={aspect:0.6667,focal:35};
 $('jpick').innerHTML=Object.keys(joints).map(n=>`<option value="${n}">${nice(n)}</option>`).join('');
 $('jpick').onchange=e=>select(joints[e.target.value]);
 function select(j){
-  if(sel){const m=sel.userData.marker; m.material.color.setHex(m.userData.c); m.scale.setScalar(1);}
-  sel=j; if(j){const m=j.userData.marker; m.userData.c=m.userData.c??m.material.color.getHex(); m.material.color.setHex(0xffe000); m.scale.setScalar(1.5); $('jpick').value=j.name;}
+  const m0=sel&&sel.userData.marker; if(m0){ m0.material.color.setHex(m0.userData.c); m0.scale.setScalar(1); }
+  sel=j; if(j){ const m=j.userData.marker; if(m){ m.userData.c=m.userData.c??m.material.color.getHex(); m.material.color.setHex(0xffe000); m.scale.setScalar(1.5); } $('jpick').value=j.name; }
   $('jname').textContent=j?nice(j.name):'none selected'; syncSliders();
   if(j&&mode!=='drag') setMode('joint');
   if(mode==='drag'){ if(j) attachHandle(); else tc.detach(); }
+  if(mode==='joint'&&!j) tc.detach();
 }
 function syncSliders(){ for(const a of ['x','y','z']){ const v=sel?Math.round(sel.rotation[a]/D):0; $('r'+a).value=v; $('o'+a).textContent=v+'°'; } }
 for(const a of ['x','y','z']) $('r'+a).addEventListener('input',e=>{ if(!sel) return; sel.rotation[a]=+e.target.value*D; $('o'+a).textContent=e.target.value+'°'; });
@@ -297,7 +301,7 @@ function setMode(m){
 }
 $('modes').addEventListener('click',e=>{const m=e.target.dataset.m; if(m) setMode(m);});
 $('resetJ').onclick=()=>{ if(!sel) return; sel.rotation.set(0,0,0); if(sel===pelvis) pelvis.position.copy(pelvis.userData.rest); syncSliders(); };
-const PAIRS=['shoulder','elbow','wrist','hip','knee','ankle'];
+const PAIRS=['clav','shoulder','elbow','wrist','hip','knee','ankle'];
 function mirror(a,b){ for(const p of PAIRS){const s=joints[p+'_'+a].rotation; joints[p+'_'+b].rotation.set(s.x,-s.y,-s.z);} syncSliders(); }
 $('mirLR').onclick=()=>mirror('L','R'); $('mirRL').onclick=()=>mirror('R','L');
 
@@ -500,12 +504,27 @@ function nearMarker(e){
   }
   return best&&bd<=lim?best.userData.joint:null;
 }
-canvas.addEventListener('pointerdown',e=>down=camOnly(e)?null:[e.clientX,e.clientY]);
+canvas.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY,camOnly(e)]);
 canvas.addEventListener('pointerup',e=>{
-  if(!down||big) return; const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]); down=null;
+  if(!down||big) return; const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]), fingerOnly=down[2]; down=null;
   if(moved>(e.pointerType==='mouse'?5:10)||performance.now()-lastDrag<150) return;
-  const j=nearMarker(e); if(j) select(j);
+  const j=nearMarker(e);
+  if(j){ if(!fingerOnly) select(j); }
+  else if(sel&&(mode==='drag'||mode==='joint')&&!onHandles(e)) select(null);   // a tap on empty space lets go of the joint
 });
+/* is the pointer on the rings / arrows / squares? (TransformControls' own picking) */
+function onHandles(e){
+  if(!tc.object||!tc.enabled||!tc.visible) return false;
+  const r=canvas.getBoundingClientRect();
+  tc.pointerHover({x:(e.clientX-r.left)/r.width*2-1,y:-((e.clientY-r.top)/r.height)*2+1,button:e.button});
+  return !!tc.axis;
+}
+/* Rotate joint: a dot beats the rings - tapping another dot picks it, even when it sits inside the rings */
+canvas.addEventListener('pointerdown',e=>{
+  if(mode!=='joint'||e.button!==0||camOnly(e)||big) return;
+  const j=nearMarker(e); if(!j||j===sel) return;
+  e.stopImmediatePropagation(); e.preventDefault(); select(j); lastDrag=performance.now();
+},true);
 /* the dot under the mouse / the hovering pen grows a little: you see what you'll grab */
 let hov=null;
 function setHov(j){ if(hov===j) return; if(hov&&hov!==sel) hov.userData.marker.scale.setScalar(1); hov=j; if(j&&j!==sel) j.userData.marker.scale.setScalar(1.4); }
@@ -515,10 +534,10 @@ canvas.addEventListener('pointerleave',()=>setHov(null));
 /* ---------- drag joints, limbs stay attached (CCD inverse kinematics) ---------- */
 /* What turns when a dot is dragged: the joints above it, nearest first. Elbows and knees are hinges
    (they bend one way only, around their own X axis); the rest are ball joints. */
-const CHAIN={elbow:['shoulder'],wrist:['elbow','shoulder'],knee:['hip'],ankle:['knee','hip'],
-  shoulder:['chest','spine'],neck:['chest','spine'],head:['neck','chest'],chest:['spine']};
+const CHAIN={shoulder:['clav'],elbow:['shoulder'],wrist:['elbow','shoulder'],knee:['hip'],ankle:['knee','hip'],
+  neck:['chest','spine'],head:['neck','chest'],chest:['spine']};
 const HINGE={elbow:[-2.8,0],knee:[0,2.8]};
-const BODY=new Set(['pelvis','spine','hip']);   // these dots move the whole body
+const BODY=new Set(['pelvis','spine']);   // these dots move the whole body (a hip dot tilts the pelvis instead)
 const side=n=>n.includes('_')?'_'+n.split('_')[1]:'';
 const base=n=>n.split('_')[0];
 const wq=o=>o.getWorldQuaternion(new THREE.Quaternion()), wpos=o=>o.getWorldPosition(v3());
@@ -578,32 +597,49 @@ $('armBody').onchange=placeHandle;
 /* what a drag needs to remember: which joint really moves (the hips / lower spine / a hip move the whole body),
    where the grab started, the body and the feet as they were */
 function dragStart(j,start){ return {n:BODY.has(base(j.name))?'pelvis':j.name,start,pel:pelvis.position.clone(),
-  feet:{L:wpos(joints.ankle_L),R:wpos(joints.ankle_R)}}; }
+  pelQ:pelvis.quaternion.clone(),spineW:wq(spine),feet:{L:wpos(joints.ankle_L),R:wpos(joints.ankle_R)}}; }
+const plantFeet=d=>{ if($('plant').checked) for(const s of ['L','R']) ccd('ankle_'+s,['knee_'+s,'hip_'+s],d.feet[s]); };
+/* a collarbone moves within what a real one can: forward / back, a shrug up, a little down - never rolls */
+function clampClav(n){
+  const r=joints['clav'+side(n)].rotation, L=side(n)==='_L', C=THREE.MathUtils.clamp;
+  joints['clav'+side(n)].rotation.set(0,C(r.y,-0.6,0.6),L?C(r.z,-0.17,0.45):C(r.z,-0.45,0.17));
+}
 function dragTo(d,t){   // t = where the grabbed point should be now
   if(d.n==='pelvis'){
     pelvis.position.copy(d.pel).add(t.clone().sub(d.start));
-    if($('plant').checked) for(const s of ['L','R']) ccd('ankle_'+s,['knee_'+s,'hip_'+s],d.feet[s]);
+    plantFeet(d);
+  }else if(base(d.n)==='hip'){
+    /* a hip dot tilts / turns the pelvis around its middle (a hip pop): the upper body keeps its pose in the room,
+       the feet stay planted (knees bend) when that box is ticked, otherwise the legs swing with the pelvis */
+    pelvis.quaternion.copy(d.pelQ); aim(pelvis,joints[d.n],t);
+    const lim=0.45, ang=pelvis.quaternion.angleTo(d.pelQ);   // about 25° at most
+    if(ang>lim) pelvis.quaternion.copy(d.pelQ.clone().slerp(pelvis.quaternion.clone(),lim/ang));
+    pelvis.position.copy(d.pel); root.updateMatrixWorld(true);
+    spine.quaternion.copy(wq(pelvis).invert().multiply(d.spineW));
+    if($('plant').checked){   // the raised hip's leg must still reach its foot: the body sinks into the other hip (contrapposto)
+      let drop=0; const L=(joints.knee_L.position.length()+joints.ankle_L.position.length())*0.998;
+      for(const s of ['L','R']){ const h=wpos(joints['hip_'+s]), f=d.feet[s], hz=Math.hypot(h.x-f.x,h.z-f.z);
+        if(hz<L) drop=Math.max(drop,(h.y-f.y)-Math.sqrt(L*L-hz*hz)); }
+      pelvis.position.y-=drop; plantFeet(d);
+    }
   }else{
     const ch=CHAIN[base(d.n)];
     if(ch) ccd(d.n,ch.map(c=>c+(c==='chest'||c==='spine'||c==='neck'?'':side(d.n))),t);
+    if(base(d.n)==='shoulder') clampClav(d.n);
   }
   syncSliders();
 }
 /* is the pointer on one of the handle's arrows / squares? (the centre box counts as the dot = free drag) */
-function onArrow(e){
-  if(tc.object!==handle||!tc.enabled||!tc.visible) return false;
-  const r=canvas.getBoundingClientRect();
-  tc.pointerHover({x:(e.clientX-r.left)/r.width*2-1,y:-((e.clientY-r.top)/r.height)*2+1,button:e.button});
-  return tc.axis&&tc.axis!=='XYZ';
-}
+function onArrow(e){ return tc.object===handle&&onHandles(e)&&tc.axis!=='XYZ'; }
 let drag=null; const plane=new THREE.Plane(), ray=new THREE.Raycaster();
 function pointerRay(e){ const r=canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),orbitCam); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
 function inInset(p){ return p.x>inset.x&&p.x<inset.x+inset.w&&p.y>inset.y&&p.y<inset.y+inset.h; }
 function hitMarker(e){ pointerRay(e); return nearMarker(e); }
 canvas.addEventListener('pointerdown',e=>{
   if(mode!=='drag'||e.button!==0||camOnly(e)) return;
-  if(onArrow(e)) return;   // the arrows / squares take it (TransformControls)
-  const j=hitMarker(e); if(!j) return;
+  const j=hitMarker(e);   // another dot beats the arrows; on the picked dot itself the arrows win (its centre = free drag)
+  if((!j||j===sel)&&onArrow(e)) return;   // the arrows / squares take it (TransformControls)
+  if(!j) return;
   e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
   orbit.enabled=false; select(j);
   const start=wpos(j);
@@ -644,7 +680,7 @@ function getState(){
 }
 function setState(s,withCam=true){
   if(!s||!s.joints) return;
-  for(const n in s.joints) if(joints[n]) joints[n].rotation.set(...s.joints[n]);
+  for(const n in joints) joints[n].rotation.set(...(s.joints[n]||[0,0,0]));
   if(s.pelvis) pelvis.position.fromArray(s.pelvis);
   if(withCam&&s.cam){ const c=s.cam;
     shotCam.position.fromArray(c.pos); shotCam.rotation.set(...c.rot); setFocal(c.focal); setRollUI(c.roll||0);
