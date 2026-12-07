@@ -96,7 +96,7 @@ body:not(.fold) #toast{display:none}
 <div class="btns"><button id="undo" title="Ctrl/Cmd+Z">↶ Undo</button><button id="redo" title="Ctrl/Cmd+Shift+Z">↷ Redo</button></div>
 
 <section><h2>Tool</h2>
-<div class="row">Body<select id="style"><option value="s">Stick figure (coloured sides)</option><option value="m">Mannequin (solid grey)</option></select><span></span></div>
+<div class="row">Body<select id="style"><option value="s">Stick figure (coloured sides)</option><option value="m">Mannequin, neutral (grey)</option><option value="w">Mannequin, woman (grey)</option></select><span></span></div>
 <div class="btns" id="modes">
 <button data-m="drag" class="on">Drag joint</button><button data-m="joint">Rotate joint</button><button data-m="body">Move body</button><button data-m="bodyrot">Turn body</button><button data-m="cam">Move camera</button><button data-m="camrot">Rotate camera</button>
 </div>
@@ -246,8 +246,73 @@ for(const [s,x] of [['L',1],['R',-1]]){
   limb(an,new THREE.Vector3(0,-0.04,0.15),COL[s],0.03,'foot');
 }
 addCues();
-let styleM=false;
-function setStyle(m){ styleM=m; sticks.forEach(o=>o.visible=!m); manns.forEach(o=>o.visible=m); }
+/* ---------- the woman mannequin: same skeleton, sculpted shapes (an artist's mannequin, smooth grey) ----------
+   Made so a picture of it reads at once, also for image generators: narrow waist, wide hips, bust, sloped
+   shoulders, slender neck and limbs, shaped thighs and calves, a female head with hair and a bun.
+   Front / back is never in doubt: face + bust in front, bun + buttocks behind. Every part hangs off a joint,
+   so every pose (and every saved pose) works with this body too. */
+const wom=[], WOM=MANN, WDARK=mat(0x8a8a8a), WHAIR=new THREE.MeshStandardMaterial({color:0x6e6e6e,roughness:.85});
+function wadd(parent,mesh,pos=[0,0,0],scale=[1,1,1],rot=[0,0,0]){ mesh.position.set(...pos); mesh.scale.set(...scale); mesh.rotation.set(...rot); mesh.visible=false; parent.add(mesh); wom.push(mesh); return mesh; }
+/* a smooth turned shape along the bone: [height, radius] pairs (heights from the joint, downward for limbs),
+   squashed to an oval with sx / sz; closed at both ends */
+function lathe(parent,pts,{sx=1,sz=1,down=false,pos=[0,0,0],m=WOM}={}){
+  const curve=new THREE.SplineCurve(pts.map(([y,r])=>new THREE.Vector2(r,down?-y:y)));
+  let p=curve.getPoints(36); if(down) p.reverse();
+  p=[new THREE.Vector2(0,p[0].y),...p,new THREE.Vector2(0,p[p.length-1].y)];
+  return wadd(parent,new THREE.Mesh(new THREE.LatheGeometry(p,40),m),pos,[sx,1,sz]);
+}
+const wsph=(r,m=WOM)=>new THREE.Mesh(new THREE.SphereGeometry(r,32,22),m);
+function buildWoman(){
+  const J_=joints;
+  // hips: wide, rounded; buttocks behind
+  lathe(pelvis,[[-0.135,0.03],[-0.11,0.12],[-0.06,0.168],[0,0.172],[0.05,0.152],[0.1,0.123],[0.14,0.114]],{sz:0.64});
+  for(const x of [1,-1]) wadd(pelvis,wsph(0.096),[0.072*x,-0.062,-0.058],[1,1.02,0.86]);
+  // waist + belly, then the ribcage narrowing into the neck
+  lathe(spine,[[-0.06,0.117],[0,0.111],[0.08,0.118],[0.16,0.128],[0.21,0.132]],{sz:0.68});
+  wadd(spine,wsph(0.008,WDARK),[0,0.005,0.075]);                                   // navel
+  lathe(chest,[[-0.14,0.13],[-0.06,0.14],[0.02,0.139],[0.08,0.124],[0.12,0.09],[0.15,0.045]],{sz:0.66});
+  for(const x of [1,-1]){
+    wadd(chest,wsph(0.066),[0.063*x,-0.07,0.08],[1,0.93,0.97],[0,0.25*x,0]);   // bust
+    const c=J_[x>0?'clav_L':'clav_R'];
+    wadd(c,new THREE.Mesh(new THREE.CapsuleGeometry(0.044,0.12,8,20),WOM),[0.085*x,-0.018,-0.005],[1,1,0.85],[0,0,Math.PI/2-0.16*x]); // sloped shoulder
+    wadd(J_['shoulder_'+(x>0?'L':'R')],wsph(0.048),[0,-0.01,0],[1,1.12,1]);      // deltoid
+  }
+  // neck: long and slender
+  lathe(neck,[[-0.03,0.05],[0.03,0.043],[0.1,0.04],[0.15,0.04]]);
+  // head: oval skull, small chin, nose, eyes, lips, ears, hair cap + bun
+  wadd(head,wsph(0.092),[0,0.115,0],[0.92,1.18,1.08]);
+  wadd(head,wsph(0.04),[0,0.06,0.04],[0.95,0.85,1.05]);                            // jaw, into the skull
+  wadd(head,wsph(0.013),[0,0.102,0.097],[0.7,1.35,1.05]);                          // a soft nose
+  for(const x of [1,-1]){
+    wadd(head,wsph(0.0085,WDARK),[0.03*x,0.124,0.087],[1.35,0.75,0.5]);           // eyes, set in
+    wadd(head,wsph(0.02),[0.086*x,0.112,-0.004],[0.45,1,0.75]);                    // ears
+  }
+  wadd(head,wsph(0.008,WDARK),[0,0.07,0.093],[2,0.5,0.5]);                         // mouth
+  wadd(head,new THREE.Mesh(new THREE.SphereGeometry(0.097,32,20,Math.PI-0.6,Math.PI+1.2,0,Math.PI*0.64),WHAIR),[0,0.118,-0.006],[0.96,1.2,1.1]); // hair
+  wadd(head,new THREE.Mesh(new THREE.SphereGeometry(0.098,32,12,0,Math.PI*2,0,Math.PI*0.27),WHAIR),[0,0.118,-0.006],[0.96,1.2,1.1]); // hairline over the forehead
+  wadd(head,wsph(0.05,WHAIR),[0,0.19,-0.088],[1,0.95,0.95]);                       // bun
+  for(const s of ['L','R']){
+    const x=s==='L'?1:-1;
+    // arms: slim, a soft upper arm, a tapering forearm, a slender hand + thumb (palm faces the body, thumb forward)
+    lathe(J_['shoulder_'+s],[[0,0.045],[0.04,0.047],[0.14,0.039],[0.25,0.033],[0.29,0.03]],{down:true,sz:0.95});
+    wadd(J_['elbow_'+s],wsph(0.031));
+    lathe(J_['elbow_'+s],[[0,0.033],[0.06,0.037],[0.17,0.03],[0.255,0.023]],{down:true,sz:0.85});
+    wadd(J_['wrist_'+s],wsph(0.023));
+    wadd(J_['wrist_'+s],new THREE.Mesh(new THREE.CapsuleGeometry(0.028,0.075,8,16),WOM),[0,-0.075,0.004],[0.42,1,1.15]);
+    wadd(J_['wrist_'+s],new THREE.Mesh(new THREE.CapsuleGeometry(0.011,0.04,6,10),WOM),[0,-0.045,0.038],[1,1,1],[0.5,0,0]);
+    // legs: full thighs, round knees, calves with a bulge behind, slim ankles, a slender foot
+    lathe(J_['hip_'+s],[[0,0.088],[0.06,0.09],[0.2,0.074],[0.36,0.052],[0.43,0.045]],{down:true,sz:0.95});
+    wadd(J_['knee_'+s],wsph(0.046)); wadd(J_['knee_'+s],wsph(0.03),[0,0.01,0.034],[1,1.15,0.7]);   // kneecap
+    lathe(J_['knee_'+s],[[0,0.046],[0.1,0.053],[0.18,0.05],[0.32,0.033],[0.42,0.027]],{down:true,sz:0.95,pos:[0,0,-0.006]});
+    wadd(J_['ankle_'+s],wsph(0.03));
+    wadd(J_['ankle_'+s],new THREE.Mesh(new THREE.CapsuleGeometry(0.031,0.14,8,16),WOM),[0,-0.052,0.062],[0.85,0.62,1],[Math.PI/2,0,0]);
+    wadd(J_['ankle_'+s],wsph(0.03),[0,-0.048,-0.02]);                              // heel
+  }
+}
+buildWoman();
+/* the body on stage: 's' stick figure, 'm' neutral mannequin, 'w' woman mannequin */
+let style='s';
+function setStyle(v){ style=v; sticks.forEach(o=>o.visible=v==='s'); manns.forEach(o=>o.visible=v==='m'); wom.forEach(o=>o.visible=v==='w'); }
 const NICE={clav_L:'Collarbone (left)',clav_R:'Collarbone (right)',pelvis:'Hips (whole body)',spine:'Lower spine',chest:'Upper spine',neck:'Neck',head:'Head'};
 const nice=n=>NICE[n]||n.replace(/_(L|R)/,(m,s)=>s==='L'?' (left)':' (right)').replace(/^./,c=>c.toUpperCase());
 
@@ -419,18 +484,21 @@ let ex=null;
 const outSize=()=>st.aspect>=1?[1536,Math.round(1536/st.aspect)]:[Math.round(1536*st.aspect),1536];
 let shotName='Shot';
 function show(url,name){ shotName=name||'Shot'; $('ovImg').src=url; $('ov').style.display='flex'; }
+/* the shot camera looks at its target (when that box is ticked) - also right before an export, never a frame late */
+function aimShot(){ if($('aim').checked){ shotCam.lookAt(target($('aimT').value)); shotCam.rotation.z=roll*D; } shotCam.updateMatrixWorld(); }
 function shoot(mann){
-  const [W,H]=outSize(), was=styleM, clean=$('clean').checked;
+  const [W,H]=outSize(), was=style, clean=$('clean').checked;
   ex=ex||new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); ex.setSize(W,H,false);
-  if(mann) setStyle(true); hideRig(true); markers.forEach(m=>m.visible=!clean&&!mann);
+  if(mann&&style==='s') setStyle('m'); hideRig(true);   // the mannequin image: the woman stays the woman
+  markers.forEach(m=>m.visible=!clean&&!mann);
   if(mann){ scene.background=new THREE.Color(clean?0xffffff:0xd9dadc); floor.material.color.setHex(0xa9acb1); grid.visible=false; floor.visible=!clean; }
   else if(clean){scene.background=new THREE.Color(0);grid.visible=floor.visible=false;}
-  ex.render(scene,shotCam);
+  root.updateMatrixWorld(true); aimShot(); ex.render(scene,shotCam);
   scene.background=BG; floor.material.color.setHex(0x232830); grid.visible=floor.visible=true; markers.forEach(m=>m.visible=true); hideRig(false); setStyle(was);
   show(ex.domElement.toDataURL('image/png'),mann?'Mannequin':'Camera view');
 }
 $('exp').onclick=()=>shoot(false); $('expM').onclick=()=>shoot(true);
-$('style').onchange=e=>setStyle(e.target.value==='m');
+$('style').onchange=e=>setStyle(e.target.value);
 /* OpenPose COCO-18 */
 const OP_PAIRS=[[1,2],[1,5],[2,3],[3,4],[5,6],[6,7],[1,8],[8,9],[9,10],[1,11],[11,12],[12,13],[1,0],[0,14],[14,16],[0,15],[15,17]];
 const OP_COL=[[255,0,0],[255,85,0],[255,170,0],[255,255,0],[170,255,0],[85,255,0],[0,255,0],[0,255,85],[0,255,170],[0,255,255],[0,170,255],[0,85,255],[0,0,255],[85,0,255],[170,0,255],[255,0,255],[255,0,170],[255,0,85]];
@@ -686,7 +754,7 @@ function setState(s,withCam=true){
     shotCam.position.fromArray(c.pos); shotCam.rotation.set(...c.rot); setFocal(c.focal); setRollUI(c.roll||0);
     $('aspect').value=c.aspect; st.aspect=+c.aspect; shotCam.aspect=st.aspect; shotCam.updateProjectionMatrix();
     $('aim').checked=!!c.aim; $('aimT').value=c.aimT||'chest'; if(!c.aim) shotCam.rotation.z=(c.roll||0)*D; }
-  if(s.style){ $('style').value=s.style; setStyle(s.style==='m'); }
+  if(s.style){ $('style').value=s.style; setStyle(s.style); }
   syncSliders();
 }
 let undo=[], redo=[], snap='', pressing=false, statusT=0;
@@ -708,7 +776,7 @@ function thumb(){
   const [W,H]=outSize().map(v=>Math.round(v/12));
   ex=ex||new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); ex.setSize(W,H,false);
   hideRig(true); markers.forEach(m=>m.visible=false);
-  ex.render(scene,shotCam);
+  root.updateMatrixWorld(true); aimShot(); ex.render(scene,shotCam);
   markers.forEach(m=>m.visible=true); hideRig(false);
   return ex.domElement.toDataURL('image/jpeg',0.75);
 }
@@ -818,8 +886,7 @@ function loop(){
   if(canvas.width!==Math.floor(W*renderer.getPixelRatio())||canvas.height!==Math.floor(H*renderer.getPixelRatio())) renderer.setSize(W,H,false);
   orbit.update();
   if(tc.object===handle&&!tc.dragging) placeHandle();
-  if($('aim').checked){ shotCam.lookAt(target($('aimT').value)); shotCam.rotation.z=roll*D; }
-  shotCam.updateMatrixWorld();
+  aimShot();
   hCam.position.copy(shotCam.getWorldPosition(v3())); hCam.quaternion.copy(shotCam.getWorldQuaternion(new THREE.Quaternion()));
   hCam.fov=shotCam.fov; hCam.aspect=st.aspect; hCam.updateProjectionMatrix(); hCam.updateMatrixWorld(); helper.update();
   renderer.setScissorTest(true); renderer.setScissor(0,0,W,H); renderer.setClearColor(0x0c0e11); renderer.clear();
