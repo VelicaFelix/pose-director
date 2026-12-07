@@ -144,7 +144,7 @@ body:not(.fold) #toast{display:none}
 <div class="row">Lens<input type="range" id="focal" min="12" max="200" value="35"><output id="of">35mm</output></div>
 <div class="row">Tilt<input type="range" id="roll" min="-45" max="45" value="0"><output id="or">0°</output></div>
 <div class="row">Frame<select id="aspect"><option value="1">1:1</option><option value="0.6667" selected>2:3 portrait</option><option value="1.5">3:2 landscape</option><option value="0.5625">9:16 tall</option><option value="1.7778">16:9 wide</option></select><span></span></div>
-<label class="chk"><input type="checkbox" id="aim" checked> Keep camera aimed at <select id="aimT"><option value="head">head</option><option value="neck">neck (face + chest)</option><option value="chest" selected>chest</option><option value="pelvis">hips</option><option value="feet">feet</option></select></label>
+<label class="chk"><input type="checkbox" id="aim" checked> Keep camera aimed at <select id="aimT"><option value="head">head</option><option value="neckhead">neck + head (chin)</option><option value="neck">neck (face + chest)</option><option value="chest" selected>chest</option><option value="pelvis">hips</option><option value="feet">feet</option></select></label>
 <div class="btns"><button id="big">Swap big view</button></div></section>
 
 <section data-k="poses"><h2>My poses</h2>
@@ -449,6 +449,7 @@ $('big').onclick=toggleBig;
 const v3=()=>new THREE.Vector3();
 function target(t){
   if(t==='feet') return joints.ankle_L.getWorldPosition(v3()).add(joints.ankle_R.getWorldPosition(v3())).multiplyScalar(.5);
+  if(t==='neckhead') return joints.head.getWorldPosition(v3());   // where the neck meets the head
   const p=joints[t].getWorldPosition(v3()); if(t==='head') p.y+=0.1; return p;
 }
 function basis(){
