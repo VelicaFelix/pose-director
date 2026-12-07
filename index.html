@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Pose and Camera Director</title>
+<!-- an installable app: everything it needs is in this folder (lib/, fonts/), so it works offline -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#14171c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+@font-face{font-family:Inter;src:url(fonts/inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Space Grotesk';src:url(fonts/spacegrotesk.woff2) format('woff2');font-weight:300 700;font-display:swap}
+/* VOICE: a film set's director monitor, calm and technical
+   IDEA: a stage with a stand-in mannequin and a movable camera rig
+   PICTURE: the live 3D stage, with the camera's own view inset like a monitor
+   COLOUR and TYPE: deep graphite stage, tally-light yellow camera, blue = left, red = right; Space Grotesk + Inter
+   LAYOUT: controls panel left, stage fills the rest; stacks on phones */
+:root{color-scheme:dark;--bg:#14171c;--panel:#1c2027;--line:#2c323c;--ink:#e9ecf1;--mute:#98a1ae;--acc:#ffc93c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;height:100vh;height:100dvh;display:flex;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+button,select,label,input{touch-action:manipulation}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#panel{width:330px;flex:none;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;overscroll-behavior:contain;padding:16px 16px 40px;padding-top:max(16px,env(safe-area-inset-top));padding-left:max(16px,env(safe-area-inset-left))}
+body.fold #panel{display:none}
+h1{font:700 21px/1.1 'Space Grotesk',sans-serif;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 10px;font-size:13px}
+section{border-top:1px solid var(--line);padding:12px 0}
+h2{font:500 15px 'Space Grotesk',sans-serif;margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+h2 span{color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+button{background:#272c35;color:var(--ink);border:1px solid #363d49;border-radius:7px;padding:7px 10px;font:500 13px Inter,sans-serif;cursor:pointer;min-height:34px}
+button:hover{border-color:#566070}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.on{background:var(--acc);color:#1a1a1a;border-color:var(--acc)}
+.row{display:grid;grid-template-columns:62px 1fr 46px;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+.row output{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select{background:#272c35;color:var(--ink);border:1px solid #363d49;border-radius:7px;padding:6px;font-size:14px}
+label.chk{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.hint{color:var(--mute);font-size:12.5px;margin:6px 0 0}
+textarea{width:100%;height:120px;background:#12151a;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:13px/1.45 Inter,sans-serif;resize:vertical}
+#view{position:relative;flex:1}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#frame{position:absolute;border:2px solid var(--acc);border-radius:4px;pointer-events:none}
+#frame span{position:absolute;top:-22px;left:-2px;background:var(--acc);color:#1a1a1a;font:700 11px 'Space Grotesk';padding:2px 7px;border-radius:4px 4px 0 0}
+#legend{position:absolute;left:12px;top:62px;color:var(--mute);font-size:12px;pointer-events:none}
+/* the floating toolbar on the stage: always in reach, also with the panel folded away (tablet / phone, no keyboard) */
+#bar{position:absolute;left:10px;top:10px;top:max(10px,env(safe-area-inset-top));right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none;align-items:center}
+#bar>*{pointer-events:auto}
+#bar button{background:#1c2027e6;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);min-height:40px;min-width:40px;padding:6px 11px}
+#bar button.on{background:var(--acc)}
+#bar .gap{width:6px}
+#penChip{pointer-events:auto;background:#1c2027e6;border:1px solid #363d49;border-radius:20px;padding:4px 10px;font-size:12px;color:var(--mute);cursor:pointer}
+#penChip.on{color:var(--acc);border-color:#5c4f22}
+@media (pointer:coarse){button{min-height:40px}.pose button{min-height:36px}input[type=range]{height:28px}}
+#legend b{color:#4da3ff}#legend i{color:#ff5a5a;font-style:normal}
+#ov{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:9;padding:20px}
+#ov img{max-width:92vw;max-height:80vh;border:1px solid #444}
+#ov p{color:#ddd;margin:0}
+#status{color:var(--acc);font-size:12px;min-height:16px;margin:0 0 4px}
+input[type=text]{flex:1;min-width:120px;background:#12151a;color:var(--ink);border:1px solid #363d49;border-radius:7px;padding:7px 9px;font:14px Inter,sans-serif}
+#lib{display:grid;gap:6px;margin:8px 0}
+.pose{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:center;background:#20252d;border:1px solid var(--line);border-radius:8px;padding:6px}
+.pose.cur{border-color:var(--acc)}
+.pose img{width:64px;height:64px;object-fit:contain;background:#111;border-radius:5px}
+.pose b{display:block;font:500 13px Inter,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pose small{color:var(--mute);font-size:11.5px}
+.pose .btns{margin:4px 0 0;gap:4px}.pose button{min-height:28px;padding:4px 8px;font-size:12px}
+button.warn{border-color:#a33;color:#ffb3b3}
+kbd{background:#2b313b;border:1px solid #3a414d;border-radius:4px;padding:0 4px;font:11px Inter,sans-serif;color:var(--ink)}
+/* narrow screens (phone): the stage fills the screen, the panel slides in over it from the left */
+@media(max-width:760px){
+  #panel{position:fixed;left:0;top:0;bottom:0;z-index:6;width:min(340px,88vw);transform:translateX(-105%);transition:transform .22s ease;box-shadow:8px 0 30px #0008}
+  body.fold #panel{display:block}
+  body.open #panel{transform:none}
+  #scrim{position:fixed;inset:0;z-index:5;background:#0006;display:none}
+  body.open #scrim{display:block}
+  #legend{display:none}
+  #bar .wide{display:none}
+  #bar{gap:4px;left:6px;right:6px}#bar .gap{display:none}#bar button{padding:6px 8px;min-width:38px}
+}
+@media(min-width:761px){#scrim{display:none}#panelX{display:none}}
+#panelX{float:right;margin:-4px -4px 0 8px}
+#toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:#1c2027ee;border:1px solid #363d49;color:var(--acc);padding:6px 14px;border-radius:20px;font-size:13px;pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
+#toast.on{opacity:1}
+body:not(.fold) #toast{display:none}
+@media(max-width:760px){body:not(.fold) #toast{display:block}}
+</style></head>
+<body>
+<div id="panel">
+<button id="panelX" title="Close the panel">✕</button>
+<h1>Pose &amp; Camera Director</h1>
+<p class="sub">Pose the figure, place the camera, copy the shot description or save the camera's view as a reference image.</p>
+<p id="status" role="status"></p>
+<div class="btns"><button id="undo" title="Ctrl/Cmd+Z">↶ Undo</button><button id="redo" title="Ctrl/Cmd+Shift+Z">↷ Redo</button></div>
+
+<section><h2>Tool</h2>
+<div class="row">Body<select id="style"><option value="s">Stick figure (coloured sides)</option><option value="m">Mannequin (solid grey)</option></select><span></span></div>
+<div class="btns" id="modes">
+<button data-m="drag" class="on">Drag joint</button><button data-m="joint">Rotate joint</button><button data-m="body">Move body</button><button data-m="bodyrot">Turn body</button><button data-m="cam">Move camera</button><button data-m="camrot">Rotate camera</button>
+</div>
+<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the hips to move the body. <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
+<p class="hint"><b>Tablet / phone</b>: one finger turns the stage, two fingers pinch and slide. Once you've used a pen, <b>only the pen poses</b> - fingers and your resting hand move the camera and never touch the figure (tap the ✎ chip to switch that off). Pen side button + drag = slide the stage.</p>
+<label class="chk"><input type="checkbox" id="plant" checked> Feet stay planted when I drag the hips</label>
+<p class="hint">Keys: <kbd>G</kbd> drag · <kbd>R</kbd> rotate · <kbd>M</kbd> move body · <kbd>T</kbd> turn body · <kbd>C</kbd> camera · <kbd>B</kbd> big view · <kbd>P</kbd> panel · <kbd>Esc</kbd> deselect · <kbd>Ctrl/Cmd+Z</kbd> undo</p></section>
+
+<section><h2>Joint <span id="jname">none selected</span></h2>
+<div class="row">Pick<select id="jpick"></select><span></span></div>
+<div class="row">X<input type="range" id="rx" min="-180" max="180" value="0"><output id="ox">0°</output></div>
+<div class="row">Y<input type="range" id="ry" min="-180" max="180" value="0"><output id="oy">0°</output></div>
+<div class="row">Z<input type="range" id="rz" min="-180" max="180" value="0"><output id="oz">0°</output></div>
+<div class="btns"><button id="resetJ">Reset joint</button><button id="mirLR">Copy left → right</button><button id="mirRL">Copy right → left</button><button id="flip">Mirror whole pose</button></div></section>
+
+<section><h2>My poses</h2>
+<div class="btns"><input type="text" id="pname" placeholder="Name this pose" maxlength="60"><button id="savePose">Save</button></div>
+<label class="chk"><input type="checkbox" id="libCam" checked> Loading a pose also brings back its camera</label>
+<div id="lib"></div>
+<p class="hint" id="libEmpty">Nothing saved yet. Your work in progress is remembered anyway - reload and it's still here.</p>
+<div class="btns"><button id="libFile">Save poses to a file</button><button id="libOpen">Open a poses file…</button><input type="file" id="libFileIn" accept=".json,application/json" hidden></div>
+<div class="btns"><button id="libCopy">Copy all as code</button><button id="libPasteBtn">Add from code…</button></div>
+<div id="libPaste" hidden><textarea id="libCode" placeholder="Paste a pose code here"></textarea><div class="btns"><button id="libAdd">Add these poses</button><button id="libCancel">Cancel</button></div></div>
+<p class="hint">Saved poses live on this device. Now and then <b>Save poses to a file</b> - that's your backup, and how you move them to the tablet, the phone or the Mac (open the file there). Poses you already have are skipped.</p></section>
+
+<section><h2>Pose presets</h2><div class="btns" id="poses"></div></section>
+
+<section><h2>Camera</h2>
+<div class="btns" id="camPresets"></div>
+<div class="row">Lens<input type="range" id="focal" min="12" max="200" value="35"><output id="of">35mm</output></div>
+<div class="row">Tilt<input type="range" id="roll" min="-45" max="45" value="0"><output id="or">0°</output></div>
+<div class="row">Frame<select id="aspect"><option value="1">1:1</option><option value="0.6667" selected>2:3 portrait</option><option value="1.5">3:2 landscape</option><option value="0.5625">9:16 tall</option><option value="1.7778">16:9 wide</option></select><span></span></div>
+<label class="chk"><input type="checkbox" id="aim" checked> Keep camera aimed at <select id="aimT"><option value="head">head</option><option value="chest" selected>chest</option><option value="pelvis">hips</option><option value="feet">feet</option></select></label>
+<div class="btns"><button id="big">Swap big view</button></div></section>
+
+<section><h2>Shot description</h2>
+<textarea id="prompt" readonly></textarea>
+<div class="btns"><button id="copy">Copy text</button><button id="exp">Camera image</button><button id="expM">Mannequin image</button><button id="expO">OpenPose skeleton</button></div>
+<label class="chk"><input type="checkbox" id="clean"> Plain background, no floor</label>
+<p class="hint"><b>Mannequin image</b>: solid grey figure with the floor, the closest match to what AnyPose was trained on. Use it as image 2. <b>OpenPose skeleton</b>: standard coloured 18‑point skeleton on black for ControlNet / DWPose workflows.</p></section>
+</div>
+
+<div id="view"><canvas id="c"></canvas><div id="frame"><span>CAMERA VIEW</span></div>
+<div id="bar">
+ <button id="tPanel" title="Show / hide the panel">☰</button>
+ <button id="tUndo" title="Undo">↶</button><button id="tRedo" title="Redo">↷</button>
+ <span class="gap"></span>
+ <button data-m="drag" title="Drag joint (G)">Drag</button><button data-m="joint" title="Rotate joint (R)">Rotate</button>
+ <button data-m="body" title="Move body (M)" class="wide">Body</button><button data-m="cam" title="Move camera (C)">Camera</button>
+ <button id="tBig" title="Swap big view (B)">⧉</button>
+ <span id="penChip" hidden title="Tap to switch">✎ pen poses · fingers move the stage</span>
+</div>
+<div id="toast" role="status"></div>
+<div id="legend"><b>●</b> subject's left &nbsp; <i>●</i> subject's right &nbsp; nose = facing direction</div></div>
+<div id="scrim"></div>
+<div id="ov"><img id="ovImg" alt="Camera view"><p>Save it, or right‑click (long‑press) the image and choose “Save image”.</p><div class="btns"><button id="ovSave">Save image</button><button id="ovClose">Close</button></div></div>
+
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/controls/":"./lib/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
+{
+const $=id=>document.getElementById(id), D=Math.PI/180;
+const view=$('view'), canvas=$('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene(); const BG=new THREE.Color(0x1b1e24); scene.background=BG;
+scene.add(new THREE.HemisphereLight(0xffffff,0x444455,1.3));
+const sun=new THREE.DirectionalLight(0xffffff,1.6); sun.position.set(3,5,4); scene.add(sun);
+const grid=new THREE.GridHelper(20,40,0x5a6576,0x30353f); scene.add(grid);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(10,48),new THREE.MeshStandardMaterial({color:0x232830}));
+floor.rotation.x=-Math.PI/2; floor.position.y=-0.002; scene.add(floor);
+
+const orbitCam=new THREE.PerspectiveCamera(45,1,0.01,200); orbitCam.position.set(3.6,2.4,4.6);
+const orbit=new OrbitControls(orbitCam,canvas); orbit.target.set(0,1,0); orbit.enableDamping=true;
+
+/* ---------- stick figure ---------- */
+const COL={c:0xe6e6e6,L:0x4da3ff,R:0xff5a5a}, joints={}, markers=[];
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.55});
+const root=new THREE.Group(); scene.add(root);
+const sticks=[], manns=[], MANN=mat(0xbdbdbd);
+const MR={spine:.12,chest:.135,neck:.05,head:.05,shoulder:.06,elbow:.052,wrist:.043,hand:.025,hip:.085,knee:.075,ankle:.058,foot:.045};
+function limb(parent,off,color,r=0.024,key){
+  const len=off.length(), q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),off.clone().normalize());
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,10),mat(color));
+  m.position.copy(off).multiplyScalar(.5); m.quaternion.copy(q); parent.add(m); sticks.push(m);
+  const mr=MR[key]||.05, c=new THREE.Mesh(new THREE.CapsuleGeometry(mr,Math.max(len-mr*0.6,0.001),6,14),MANN);
+  c.position.copy(m.position); c.quaternion.copy(q); c.visible=false; parent.add(c); manns.push(c);
+}
+function J(name,parent,off,side){
+  const g=new THREE.Group(); g.name=name; g.position.set(...off); parent.add(g); joints[name]=g;
+  g.userData.rest=g.position.clone();
+  if(parent!==root) limb(parent,g.position,COL[side],0.024,name.split('_')[0]);
+  const mk=new THREE.Mesh(new THREE.SphereGeometry(name==='pelvis'?0.05:0.04,16,12),new THREE.MeshBasicMaterial({color:COL[side],depthTest:false,transparent:true,opacity:.9}));
+  mk.renderOrder=999; mk.userData.joint=g; g.add(mk); markers.push(mk); g.userData.marker=mk; return g;
+}
+const pelvis=J('pelvis',root,[0,0.97,0],'c'), spine=J('spine',pelvis,[0,0.12,0],'c'),
+  chest=J('chest',spine,[0,0.25,0],'c'), neck=J('neck',chest,[0,0.15,0],'c'), head=J('head',neck,[0,0.08,0],'c');
+const skull=new THREE.Mesh(new THREE.SphereGeometry(0.11,24,16),mat(0xf0f0f0)); skull.position.y=0.11; head.add(skull);
+const nose=new THREE.Mesh(new THREE.ConeGeometry(0.03,0.07,12),mat(0xffc93c)); nose.rotation.x=Math.PI/2; nose.position.set(0,0.11,0.13); head.add(nose); sticks.push(skull,nose);
+const mHead=new THREE.Mesh(new THREE.SphereGeometry(0.1,28,20),MANN); mHead.scale.set(1,1.25,1.08); mHead.position.y=0.12; mHead.visible=false; head.add(mHead);
+const mNose=new THREE.Mesh(new THREE.ConeGeometry(0.018,0.045,10),MANN); mNose.rotation.x=Math.PI/2; mNose.position.set(0,0.11,0.115); mNose.visible=false; head.add(mNose);
+const mPelvis=new THREE.Mesh(new THREE.SphereGeometry(0.15,24,16),MANN); mPelvis.scale.set(1.05,0.7,0.75); mPelvis.position.y=-0.01; mPelvis.visible=false; pelvis.add(mPelvis);
+manns.push(mHead,mNose,mPelvis);
+/* orientation cues: shapes that only exist on the front or the back */
+const DARK=mat(0x8f8f8f), HAIR=new THREE.MeshStandardMaterial({color:0x6a6a6a,roughness:.8,side:THREE.DoubleSide});
+function cue(parent,geo,m,pos,scale=[1,1,1],rot=[0,0,0]){const o=new THREE.Mesh(geo,m); o.position.set(...pos); o.scale.set(...scale); o.rotation.set(...rot); o.visible=false; parent.add(o); manns.push(o); return o;}
+const sph=r=>new THREE.SphereGeometry(r,18,12);
+function addCues(){
+// head: hair cap on back/top, eyes, brow, ears, chin
+cue(head,new THREE.SphereGeometry(0.104,28,18,Math.PI-0.55,Math.PI+1.1,0,Math.PI*0.6),HAIR,[0,0.12,-0.004],[1,1.25,1.08]);
+for(const x of [1,-1]){
+  cue(head,sph(0.017),DARK,[0.036*x,0.14,0.095]);              // eyes
+  cue(head,sph(0.026),MANN,[0.1*x,0.125,-0.005],[0.45,1,0.8]);   // ears
+}
+cue(head,new THREE.BoxGeometry(0.1,0.016,0.03),MANN,[0,0.163,0.093]); // brow
+cue(head,sph(0.045),MANN,[0,0.045,0.06],[1,0.8,1]);             // chin / jaw
+// upper torso: chest front, shoulder blades + spine ridge behind
+for(const x of [1,-1]){
+  cue(chest,sph(0.075),MANN,[0.068*x,-0.075,0.085],[1,0.75,0.55]);   // chest
+  cue(chest,sph(0.07),MANN,[0.08*x,-0.05,-0.09],[1,1.15,0.4],[0,0,0.25*x]); // shoulder blades
+  cue(chest,new THREE.CylinderGeometry(0.012,0.012,0.13,8),MANN,[0.06*x,0.07,0.04],[1,1,1],[0,0,Math.PI/2-0.2*x]); // collarbones
+}
+cue(spine,new THREE.CylinderGeometry(0.014,0.014,0.34,8),DARK,[0,0.16,-0.128]); // spine ridge
+cue(spine,sph(0.014),DARK,[0,0.07,0.128]);                                     // navel
+// hips: buttocks behind
+for(const x of [1,-1]) cue(pelvis,sph(0.085),MANN,[0.065*x,-0.07,-0.085],[1,1,0.85]);
+// legs: kneecaps front, heels back; arms: thumbs on the front side of the hand
+for(const s of ['L','R']){
+  cue(joints['knee_'+s],sph(0.04),MANN,[0,0.01,0.065],[1,1.1,0.7]);
+  cue(joints['ankle_'+s],sph(0.04),MANN,[0,-0.035,-0.035]);
+  cue(joints['ankle_'+s],new THREE.BoxGeometry(0.08,0.035,0.06),MANN,[0,-0.05,0.17]);  // toes
+  cue(joints['wrist_'+s],new THREE.BoxGeometry(0.03,0.09,0.075),MANN,[0,-0.065,0]);  // flat palm
+  cue(joints['wrist_'+s],new THREE.CapsuleGeometry(0.014,0.04,4,8),MANN,[0,-0.045,0.05],[1,1,1],[0.5,0,0]); // thumb
+  cue(joints['elbow_'+s],sph(0.03),DARK,[0,0,-0.04]); // elbow point
+}
+}
+for(const [s,x] of [['L',1],['R',-1]]){
+  const sh=J('shoulder_'+s,chest,[0.17*x,0.1,0],s), el=J('elbow_'+s,sh,[0,-0.28,0],s), wr=J('wrist_'+s,el,[0,-0.25,0],s);
+  limb(wr,new THREE.Vector3(0,-0.09,0),COL[s],0.03,'hand');
+  const hp=J('hip_'+s,pelvis,[0.1*x,-0.05,0],s), kn=J('knee_'+s,hp,[0,-0.43,0],s), an=J('ankle_'+s,kn,[0,-0.42,0],s);
+  limb(an,new THREE.Vector3(0,-0.04,0.15),COL[s],0.03,'foot');
+}
+addCues();
+let styleM=false;
+function setStyle(m){ styleM=m; sticks.forEach(o=>o.visible=!m); manns.forEach(o=>o.visible=m); }
+const NICE={pelvis:'Hips (whole body)',spine:'Lower spine',chest:'Upper spine',neck:'Neck',head:'Head'};
+const nice=n=>NICE[n]||n.replace(/_(L|R)/,(m,s)=>s==='L'?' (left)':' (right)').replace(/^./,c=>c.toUpperCase());
+
+/* ---------- shot camera ---------- */
+const shotCam=new THREE.PerspectiveCamera(40,0.6667,0.01,200); shotCam.rotation.order='YXZ'; scene.add(shotCam);
+const camBody=new THREE.Group(); shotCam.add(camBody);
+const box=new THREE.Mesh(new THREE.BoxGeometry(.16,.12,.22),mat(0xffc93c)); box.position.z=.12; camBody.add(box);
+const lens=new THREE.Mesh(new THREE.CylinderGeometry(.045,.055,.09,16),mat(0x222222)); lens.rotation.x=Math.PI/2; lens.position.z=-.02; camBody.add(lens);
+const hCam=new THREE.PerspectiveCamera(40,1,0.06,1.4); scene.add(hCam);
+const helper=new THREE.CameraHelper(hCam); scene.add(helper);
+
+const COARSE=matchMedia('(pointer:coarse)').matches;   // a touch screen: bigger rings
+const tc=new TransformControls(orbitCam,canvas); tc.setSize(COARSE?1.15:.85); scene.add(tc);
+let lastDrag=0;
+tc.addEventListener('dragging-changed',e=>{orbit.enabled=!e.value; lastDrag=performance.now();});
+tc.addEventListener('objectChange',()=>{ if(tc.object===sel) syncSliders(); if(tc.object===shotCam&&mode==='camrot') setRollUI(shotCam.rotation.z/D); });
+
+/* ---------- state & UI ---------- */
+let sel=null, mode='joint', big=false, roll=0;
+const st={aspect:0.6667,focal:35};
+$('jpick').innerHTML=Object.keys(joints).map(n=>`<option value="${n}">${nice(n)}</option>`).join('');
+$('jpick').onchange=e=>select(joints[e.target.value]);
+function select(j){
+  if(sel){const m=sel.userData.marker; m.material.color.setHex(m.userData.c); m.scale.setScalar(1);}
+  sel=j; if(j){const m=j.userData.marker; m.userData.c=m.userData.c??m.material.color.getHex(); m.material.color.setHex(0xffe000); m.scale.setScalar(1.5); $('jpick').value=j.name;}
+  $('jname').textContent=j?nice(j.name):'none selected'; syncSliders();
+  if(j&&mode!=='drag') setMode('joint');
+}
+function syncSliders(){ for(const a of ['x','y','z']){ const v=sel?Math.round(sel.rotation[a]/D):0; $('r'+a).value=v; $('o'+a).textContent=v+'°'; } }
+for(const a of ['x','y','z']) $('r'+a).addEventListener('input',e=>{ if(!sel) return; sel.rotation[a]=+e.target.value*D; $('o'+a).textContent=e.target.value+'°'; });
+function setMode(m){
+  mode=m; document.querySelectorAll('#modes button,#bar [data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  tc.detach();
+  if(m==='joint'&&sel){tc.setMode('rotate');tc.setSpace('local');tc.attach(sel);}
+  canvas.style.cursor='';
+  if(m==='body'){tc.setMode('translate');tc.setSpace('world');tc.attach(pelvis);}
+  if(m==='bodyrot'){tc.setMode('rotate');tc.setSpace('local');tc.attach(pelvis);}
+  if(m==='cam'){tc.setMode('translate');tc.setSpace('world');tc.attach(shotCam);}
+  if(m==='camrot'){$('aim').checked=false;tc.setMode('rotate');tc.setSpace('local');tc.attach(shotCam);}
+}
+$('modes').addEventListener('click',e=>{const m=e.target.dataset.m; if(m) setMode(m);});
+$('resetJ').onclick=()=>{ if(!sel) return; sel.rotation.set(0,0,0); if(sel===pelvis) pelvis.position.copy(pelvis.userData.rest); syncSliders(); };
+const PAIRS=['shoulder','elbow','wrist','hip','knee','ankle'];
+function mirror(a,b){ for(const p of PAIRS){const s=joints[p+'_'+a].rotation; joints[p+'_'+b].rotation.set(s.x,-s.y,-s.z);} syncSliders(); }
+$('mirLR').onclick=()=>mirror('L','R'); $('mirRL').onclick=()=>mirror('R','L');
+
+/* pose presets: degrees [x,y,z]; arm raise sideways = +z left / -z right, forward = -x; knee bend = +x */
+const POSES={
+ 'Stand':{shoulder_L:[0,0,8],shoulder_R:[0,0,-8]},
+ 'T‑pose':{shoulder_L:[0,0,90],shoulder_R:[0,0,-90]},
+ 'Arms up':{shoulder_L:[0,0,165],shoulder_R:[0,0,-165],elbow_L:[0,0,10],elbow_R:[0,0,-10]},
+ 'Walk':{hip_L:[-25,0,0],knee_L:[10,0,0],hip_R:[20,0,0],knee_R:[30,0,0],shoulder_L:[22,0,6],shoulder_R:[-22,0,-6],elbow_L:[-15,0,0],elbow_R:[-30,0,0]},
+ 'Run':{chest:[12,0,0],hip_L:[-60,0,0],knee_L:[95,0,0],hip_R:[30,0,0],knee_R:[60,0,0],ankle_R:[20,0,0],shoulder_L:[45,0,8],shoulder_R:[-50,0,-8],elbow_L:[-90,0,0],elbow_R:[-90,0,0]},
+ 'Sit':{_y:0.52,hip_L:[-90,0,4],hip_R:[-90,0,-4],knee_L:[90,0,0],knee_R:[90,0,0],shoulder_L:[-15,0,6],shoulder_R:[-15,0,-6],elbow_L:[-60,0,0],elbow_R:[-60,0,0]},
+ 'Kneel':{_y:0.53,hip_L:[-90,0,0],knee_L:[90,0,0],hip_R:[0,0,0],knee_R:[90,0,0],ankle_R:[-40,0,0],shoulder_L:[0,0,8],shoulder_R:[0,0,-8]},
+ 'Hand on hip':{shoulder_L:[0,0,8],shoulder_R:[10,0,-45],elbow_R:[0,-10,-100],head:[0,0,-8],hip_L:[0,0,4]},
+ 'Wave':{shoulder_L:[0,0,8],shoulder_R:[0,0,-100],elbow_R:[0,0,-80],head:[0,-10,0]},
+ 'Looking back':{chest:[0,-30,0],neck:[0,-35,0],head:[0,-20,0],shoulder_L:[0,0,8],shoulder_R:[0,0,-8]}
+};
+function applyPose(p){
+  const yaw=pelvis.rotation.y, px=pelvis.position.x, pz=pelvis.position.z;
+  for(const n in joints) joints[n].rotation.set(0,0,0);
+  pelvis.rotation.y=yaw; pelvis.position.set(px,p._y??0.97,pz);
+  for(const n in p) if(n!=='_y') joints[n].rotation.set(p[n][0]*D,p[n][1]*D,p[n][2]*D);
+  syncSliders();
+}
+$('poses').innerHTML=Object.keys(POSES).map(k=>`<button data-p="${k}">${k}</button>`).join('');
+$('poses').addEventListener('click',e=>{const k=e.target.dataset.p; if(k) applyPose(POSES[k]);});
+
+/* camera */
+function setFocal(f){st.focal=f; shotCam.fov=2*Math.atan(12/f)/D; shotCam.updateProjectionMatrix(); $('focal').value=f; $('of').textContent=f+'mm';}
+function setRollUI(r){roll=r; $('roll').value=Math.round(r); $('or').textContent=Math.round(r)+'°';}
+$('focal').oninput=e=>setFocal(+e.target.value);
+$('roll').oninput=e=>{setRollUI(+e.target.value); if(!$('aim').checked) shotCam.rotation.z=roll*D;};
+$('aspect').onchange=e=>{st.aspect=+e.target.value; shotCam.aspect=st.aspect; shotCam.updateProjectionMatrix();};
+$('aim').onchange=()=>{ if($('aim').checked&&mode==='camrot') setMode('cam'); };
+function toggleBig(){big=!big; $('big').classList.toggle('on',big); $('tBig').classList.toggle('on',big); tc.enabled=orbit.enabled=!big; tc.visible=!big;}
+$('big').onclick=toggleBig;
+const v3=()=>new THREE.Vector3();
+function target(t){
+  if(t==='feet') return joints.ankle_L.getWorldPosition(v3()).add(joints.ankle_R.getWorldPosition(v3())).multiplyScalar(.5);
+  const p=joints[t].getWorldPosition(v3()); if(t==='head') p.y+=0.1; return p;
+}
+function basis(){
+  const q=pelvis.getWorldQuaternion(new THREE.Quaternion());
+  const f=new THREE.Vector3(0,0,1).applyQuaternion(q); f.y=0; f.normalize();
+  return {f,l:new THREE.Vector3(0,1,0).cross(f)};
+}
+const CAMS={
+ 'Eye level':{az:0,h:1.6,d:3.2,t:'chest',f:35},
+ '¾ view':{az:40,h:1.55,d:3.2,t:'chest',f:35},
+ 'Side profile':{az:90,h:1.45,d:3.2,t:'chest',f:35},
+ 'From behind':{az:180,h:1.5,d:3.2,t:'chest',f:35},
+ 'Low angle':{az:20,h:0.35,d:2.4,t:'chest',f:24},
+ "Worm's eye":{az:10,h:0.05,d:1.3,t:'head',f:16},
+ 'High angle':{az:20,h:3.2,d:2.6,t:'pelvis',f:35},
+ "Bird's eye":{az:0,h:5.5,d:0.25,t:'pelvis',f:28},
+ 'Portrait close‑up':{az:15,h:1.68,d:1.0,t:'head',f:85},
+ 'Dutch angle':{az:30,h:1.5,d:2.8,t:'chest',f:35,r:18},
+ 'Wide full body':{az:0,h:1.2,d:6.5,t:'pelvis',f:35}
+};
+function placeCam(c){
+  const {f,l}=basis(), tp=target(c.t);
+  const dir=f.clone().multiplyScalar(Math.cos(c.az*D)).add(l.clone().multiplyScalar(Math.sin(c.az*D)));
+  shotCam.position.set(tp.x+dir.x*c.d,c.h,tp.z+dir.z*c.d);
+  $('aimT').value=c.t; $('aim').checked=true; setFocal(c.f); setRollUI(c.r||0);
+  if(mode==='camrot') setMode('cam');
+}
+$('camPresets').innerHTML=Object.keys(CAMS).map(k=>`<button data-c="${k}">${k}</button>`).join('');
+$('camPresets').addEventListener('click',e=>{const k=e.target.dataset.c; if(k) placeCam(CAMS[k]);});
+
+/* ---------- shot description ---------- */
+const LAND=[['head top',()=>target('head').add(new THREE.Vector3(0,.12,0))],['face',()=>target('head')],['shoulders',()=>chest.getWorldPosition(v3()).add(new THREE.Vector3(0,.1,0))],['chest',()=>chest.getWorldPosition(v3())],['waist',()=>spine.getWorldPosition(v3())],['hips',()=>pelvis.getWorldPosition(v3())],['knees',()=>joints.knee_L.getWorldPosition(v3())],['feet',()=>target('feet')]];
+function inView(p){const n=p.clone().project(shotCam); return n.z<1&&Math.abs(n.x)<=1.02&&Math.abs(n.y)<=1.02 ? n : null;}
+function describe(){
+  shotCam.updateMatrixWorld(); const cp=shotCam.getWorldPosition(v3()), eye=target('head');
+  const v=cp.clone().sub(eye), hz=Math.hypot(v.x,v.z), elev=Math.atan2(v.y,hz)/D;
+  const vis=LAND.map(([n,fn])=>[n,inView(fn())]);
+  const has=n=>vis.find(x=>x[0]===n)[1];
+  let framing;
+  if(!vis.some(x=>x[1])) framing='subject out of frame';
+  else if(!has('face')&&!has('head top')) framing='body detail shot, head out of frame';
+  else if(has('feet')){ const a=has('head top')||has('face'), b=has('feet'); framing=Math.abs(a.y-b.y)<0.55?'wide shot, small full-body figure in the environment':'full-body shot, head to toe'; }
+  else if(has('knees')) framing='medium long shot (cowboy shot, knees up)';
+  else if(has('hips')) framing='medium shot, waist up';
+  else if(has('chest')) framing='medium close-up, chest up';
+  else if(has('shoulders')) framing='close-up, head and shoulders';
+  else framing='extreme close-up of the face';
+  let angle;
+  if(elev>68) angle="bird's-eye view, overhead shot looking straight down";
+  else if(elev>28) angle='high-angle shot, camera looking down at the subject';
+  else if(elev>8) angle='slightly high angle';
+  else if(elev>-8) angle='eye-level shot';
+  else if(cp.y<0.45&&elev<-30) angle="worm's-eye view, camera near the ground looking up";
+  else if(elev>-28) angle='slightly low angle';
+  else angle='low-angle shot, camera looking up at the subject';
+  const {f,l}=basis(), az=Math.atan2(v.dot(l),v.dot(f))/D, A=Math.abs(az), side=az>0?"subject's left":"subject's right";
+  let facing='';
+  if(elev<=68){
+    if(A<22.5) facing='front view, subject facing the camera';
+    else if(A<67.5) facing=`three-quarter front view from the ${side} side`;
+    else if(A<112.5) facing=`side profile view from the ${side} side`;
+    else if(A<157.5) facing=`three-quarter back view from the ${side} side`;
+    else facing='back view, shot from behind the subject';
+  }
+  const F=st.focal, lensTxt=F<20?`ultra-wide ${F}mm lens, strong perspective distortion`:F<30?`wide-angle ${F}mm lens`:F<45?`${F}mm lens`:F<70?`${F}mm standard lens, natural perspective`:F<120?`${F}mm portrait lens, compressed perspective, shallow depth of field`:`${F}mm telephoto lens, flattened perspective`;
+  const parts=[framing,angle,facing,lensTxt];
+  if(Math.abs(roll)>4) parts.push(`dutch angle, camera tilted about ${Math.abs(Math.round(roll))}°`);
+  const c=inView(chest.getWorldPosition(v3())); if(c){ if(c.x<-.3) parts.push('subject placed on the left third of the frame'); else if(c.x>.3) parts.push('subject placed on the right third of the frame'); }
+  const ar=$('aspect').selectedOptions[0].textContent.split(' ')[0];
+  return parts.filter(Boolean).join(', ')+`, ${ar} aspect ratio\n\nMidjourney: --ar ${ar}`;
+}
+let lastTxt='';
+$('copy').onclick=async()=>{const t=$('prompt'); try{await navigator.clipboard.writeText(t.value);}catch(_){t.select();document.execCommand('copy');} $('copy').textContent='Copied'; setTimeout(()=>$('copy').textContent='Copy text',1200);};
+
+/* ---------- export ---------- */
+let ex=null;
+const outSize=()=>st.aspect>=1?[1536,Math.round(1536/st.aspect)]:[Math.round(1536*st.aspect),1536];
+let shotName='Shot';
+function show(url,name){ shotName=name||'Shot'; $('ovImg').src=url; $('ov').style.display='flex'; }
+function shoot(mann){
+  const [W,H]=outSize(), was=styleM, clean=$('clean').checked;
+  ex=ex||new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); ex.setSize(W,H,false);
+  if(mann) setStyle(true); hideRig(true); markers.forEach(m=>m.visible=!clean&&!mann);
+  if(mann){ scene.background=new THREE.Color(clean?0xffffff:0xd9dadc); floor.material.color.setHex(0xa9acb1); grid.visible=false; floor.visible=!clean; }
+  else if(clean){scene.background=new THREE.Color(0);grid.visible=floor.visible=false;}
+  ex.render(scene,shotCam);
+  scene.background=BG; floor.material.color.setHex(0x232830); grid.visible=floor.visible=true; markers.forEach(m=>m.visible=true); hideRig(false); setStyle(was);
+  show(ex.domElement.toDataURL('image/png'),mann?'Mannequin':'Camera view');
+}
+$('exp').onclick=()=>shoot(false); $('expM').onclick=()=>shoot(true);
+$('style').onchange=e=>setStyle(e.target.value==='m');
+/* OpenPose COCO-18 */
+const OP_PAIRS=[[1,2],[1,5],[2,3],[3,4],[5,6],[6,7],[1,8],[8,9],[9,10],[1,11],[11,12],[12,13],[1,0],[0,14],[14,16],[0,15],[15,17]];
+const OP_COL=[[255,0,0],[255,85,0],[255,170,0],[255,255,0],[170,255,0],[85,255,0],[0,255,0],[0,255,85],[0,255,170],[0,255,255],[0,170,255],[0,85,255],[0,0,255],[85,0,255],[170,0,255],[255,0,255],[255,0,170],[255,0,85]];
+$('expO').onclick=()=>{
+  const [W,H]=outSize(); shotCam.updateMatrixWorld(); root.updateMatrixWorld(true);
+  const hp=(x,y,z)=>head.localToWorld(new THREE.Vector3(x,y,z)), wp=n=>joints[n].getWorldPosition(v3());
+  const P=[hp(0,.11,.11), wp('shoulder_L').add(wp('shoulder_R')).multiplyScalar(.5), wp('shoulder_R'),wp('elbow_R'),wp('wrist_R'), wp('shoulder_L'),wp('elbow_L'),wp('wrist_L'),
+    wp('hip_R'),wp('knee_R'),wp('ankle_R'), wp('hip_L'),wp('knee_L'),wp('ankle_L'), hp(-.035,.14,.095),hp(.035,.14,.095),hp(-.1,.12,0),hp(.1,.12,0)];
+  const pts=P.map(p=>{const n=p.project(shotCam); return n.z<1&&n.z>-1&&Math.abs(n.x)<1.05&&Math.abs(n.y)<1.05?[(n.x+1)/2*W,(1-n.y)/2*H]:null;});
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
+  g.fillStyle='#000'; g.fillRect(0,0,W,H); const s=W/512;
+  g.lineCap='round'; g.lineWidth=Math.max(4,4*s); g.globalAlpha=.6;
+  OP_PAIRS.forEach(([a,b],i)=>{ if(!pts[a]||!pts[b]) return; g.strokeStyle=`rgb(${OP_COL[i]})`; g.beginPath(); g.moveTo(...pts[a]); g.lineTo(...pts[b]); g.stroke(); });
+  g.globalAlpha=1;
+  pts.forEach((p,i)=>{ if(!p) return; g.fillStyle=`rgb(${OP_COL[i]})`; g.beginPath(); g.arc(p[0],p[1],Math.max(4,4*s),0,7); g.fill(); });
+  show(cv.toDataURL('image/png'),'OpenPose');
+};
+$('ovClose').onclick=()=>$('ov').style.display='none';
+$('ovSave').onclick=async()=>{ const b=await (await fetch($('ovImg').src)).blob(); if(await download(shotName+' '+stamp()+'.png',b)) status('Image saved - look in Downloads'); };
+/* the rings hide only while a camera view is drawn or in the big view - never "remembered" as hidden
+   (that used to keep them hidden after the big view: hideRig saved the big view's hidden state) */
+function hideRig(h){ camBody.visible=helper.visible=!h; tc.visible=!h&&!big&&!!tc.object; }
+
+/* ---------- pen, fingers and the hand resting on the screen ----------
+   Once a pen has been used, only the pen (or a mouse) poses: fingers turn / pinch / slide the stage and never
+   grab a dot or a ring. A touch that lands while the pen is down or hovering (S Pen hover) is the resting hand:
+   it's swallowed whole - down, moves and up - so it can't move the camera either. Touches already moving the
+   stage when the pen arrives are ended (a cancel the camera controls see), then swallowed too.
+   This listener is registered first, in the capture phase, so it runs before every other one on the stage. */
+let penSeen=false, penOnly=true, penDown=false, penNear=0;
+const ignored=new Set(), touches=new Set();
+const camOnly=e=>e.pointerType==='touch'&&penSeen&&penOnly;
+function penBusy(){ return penDown||performance.now()<penNear; }
+function dropTouches(){
+  for(const id of [...touches]){ if(ignored.has(id)) continue;
+    canvas.dispatchEvent(new PointerEvent('pointercancel',{pointerId:id,pointerType:'touch',bubbles:true}));
+    ignored.add(id); }
+}
+function gate(e){
+  if(!e.isTrusted) return;   // our own cancel from dropTouches() goes through to the camera controls
+  const t=e.type, pen=e.pointerType==='pen', touch=e.pointerType==='touch';
+  if(pen){ penNear=performance.now()+450; if(t==='pointerdown'){ penDown=true; if(!penSeen) setPen(true,penOnly); if(penOnly) dropTouches(); } }
+  if(touch&&t==='pointerdown'){ touches.add(e.pointerId); if(penSeen&&penOnly&&penBusy()) ignored.add(e.pointerId); if(camOnly(e)) tc.enabled=false; }
+  if(ignored.has(e.pointerId)){ e.stopImmediatePropagation(); e.preventDefault(); }
+  if(t==='pointerup'||t==='pointercancel'){
+    if(pen) penDown=false;
+    if(touch){ ignored.delete(e.pointerId); touches.delete(e.pointerId); if(!touches.size) tc.enabled=!big; }
+  }
+}
+for(const t of ['pointerdown','pointermove','pointerup','pointercancel']) canvas.addEventListener(t,gate,true);
+canvas.addEventListener('contextmenu',e=>e.preventDefault());   // a long press / the pen button doesn't open a menu
+function setPen(seen,only){
+  penSeen=seen; penOnly=only; store.set(K_PEN,{seen,only});
+  const c=$('penChip'); c.hidden=!seen; c.classList.toggle('on',only);
+  c.textContent=only?'✎ pen poses · fingers move the stage':'✎ off - fingers pose too';
+}
+$('penChip').onclick=()=>{ setPen(true,!penOnly); status(penOnly?'Only the pen poses now':'Fingers can pose too now'); };
+
+/* ---------- picking: the nearest dot on screen, with a pointer-sized reach (a fingertip needs more than a mouse) ---------- */
+const REACH={mouse:12,pen:20,touch:30};
+let down=null, inset={x:0,y:0,w:0,h:0};
+function nearMarker(e){
+  const r=canvas.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
+  if(big||inInset({x,y})) return null;
+  const lim=REACH[e.pointerType]||14; let best=null, bd=Infinity;
+  root.updateMatrixWorld(true);
+  for(const m of markers){
+    const p=m.getWorldPosition(v3()).project(orbitCam); if(p.z>1) continue;
+    const sx=(p.x+1)/2*r.width, sy=(1-p.y)/2*r.height, d=Math.hypot(sx-x,sy-y);
+    if(d<bd){ bd=d; best=m; }
+  }
+  return best&&bd<=lim?best.userData.joint:null;
+}
+canvas.addEventListener('pointerdown',e=>down=camOnly(e)?null:[e.clientX,e.clientY]);
+canvas.addEventListener('pointerup',e=>{
+  if(!down||big) return; const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]); down=null;
+  if(moved>(e.pointerType==='mouse'?5:10)||performance.now()-lastDrag<150) return;
+  const j=nearMarker(e); if(j) select(j);
+});
+/* the dot under the mouse / the hovering pen grows a little: you see what you'll grab */
+let hov=null;
+function setHov(j){ if(hov===j) return; if(hov&&hov!==sel) hov.userData.marker.scale.setScalar(1); hov=j; if(j&&j!==sel) j.userData.marker.scale.setScalar(1.4); }
+canvas.addEventListener('pointermove',e=>{ if(e.pointerType==='touch'||drag) return; setHov(e.buttons?null:nearMarker(e)); });
+canvas.addEventListener('pointerleave',()=>setHov(null));
+
+/* ---------- drag joints, limbs stay attached (CCD inverse kinematics) ---------- */
+/* What turns when a dot is dragged: the joints above it, nearest first. Elbows and knees are hinges
+   (they bend one way only, around their own X axis); the rest are ball joints. */
+const CHAIN={elbow:['shoulder'],wrist:['elbow','shoulder'],knee:['hip'],ankle:['knee','hip'],
+  shoulder:['chest','spine'],neck:['chest','spine'],head:['neck','chest'],chest:['spine']};
+const HINGE={elbow:[-2.8,0],knee:[0,2.8]};
+const BODY=new Set(['pelvis','spine','hip']);   // these dots move the whole body
+const side=n=>n.includes('_')?'_'+n.split('_')[1]:'';
+const base=n=>n.split('_')[0];
+const wq=o=>o.getWorldQuaternion(new THREE.Quaternion()), wpos=o=>o.getWorldPosition(v3());
+function aim(j,eff,target){   // turn ball joint j so that eff points at target
+  root.updateMatrixWorld(true);
+  const jp=wpos(j), a=wpos(eff).sub(jp), b=target.clone().sub(jp);
+  if(a.lengthSq()<1e-9||b.lengthSq()<1e-9) return;
+  const w=wq(j).premultiply(new THREE.Quaternion().setFromUnitVectors(a.normalize(),b.normalize()));
+  j.quaternion.copy(wq(j.parent).invert().multiply(w));
+}
+function ccd(effName,chain,target){
+  const eff=joints[effName];
+  root.updateMatrixWorld(true);
+  const h2=chain.length===2&&HINGE[base(chain[0])];
+  if(h2){   // hand / foot: exact two-bone answer - the elbow / knee bend from the lengths, then the shoulder / hip aims
+    const mid=joints[chain[0]], top=joints[chain[1]];
+    const l1=wpos(top).distanceTo(wpos(mid)), l2=wpos(mid).distanceTo(wpos(eff));
+    const d=THREE.MathUtils.clamp(wpos(top).distanceTo(target),Math.abs(l1-l2)+1e-4,l1+l2-1e-4);
+    const inner=Math.acos(THREE.MathUtils.clamp((l1*l1+l2*l2-d*d)/(2*l1*l2),-1,1));
+    const bend=Math.min(Math.PI-inner,2.8)*(h2[1]>0?1:-1);
+    mid.rotation.x=bend;   // the bend stays in the limb's own plane, so the knee / elbow keeps facing its way
+    aim(top,eff,target);
+    return;
+  }
+  // a straight hinge can't start bending toward a closer target: give it a small bend first
+  const top=joints[chain[chain.length-1]], reach=chain.reduce((a,n,i)=>a+wpos(joints[n]).distanceTo(wpos(i?joints[chain[i-1]]:eff)),0);
+  if(wpos(top).distanceTo(target)<reach*0.995) for(const n of chain){ const h=HINGE[base(n)]; if(h&&Math.abs(joints[n].rotation.x)<0.06) joints[n].rotation.x=h[1]>0?0.12:-0.12; }
+  for(let it=0;it<14;it++){
+    for(const n of chain){
+      const j=joints[n]; root.updateMatrixWorld(true);
+      const jp=wpos(j), a=wpos(eff).sub(jp), b=target.clone().sub(jp);
+      if(a.lengthSq()<1e-9||b.lengthSq()<1e-9) continue;
+      const h=HINGE[base(n)];
+      if(h){
+        const axis=new THREE.Vector3(1,0,0).applyQuaternion(wq(j));
+        a.projectOnPlane(axis); b.projectOnPlane(axis);
+        if(a.lengthSq()<1e-9||b.lengthSq()<1e-9) continue;
+        let ang=a.angleTo(b); if(new THREE.Vector3().crossVectors(a,b).dot(axis)<0) ang=-ang;
+        j.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),ang));
+        if(Math.abs(j.rotation.y)<0.03&&Math.abs(j.rotation.z)<0.03) j.rotation.x=THREE.MathUtils.clamp(j.rotation.x,h[0],h[1]);
+      }else{
+        const dq=new THREE.Quaternion().setFromUnitVectors(a.normalize(),b.normalize());
+        const w=wq(j).premultiply(dq);
+        j.quaternion.copy(wq(j.parent).invert().multiply(w));
+      }
+    }
+    root.updateMatrixWorld(true);
+    if(wpos(eff).distanceTo(target)<0.002) break;
+  }
+}
+let drag=null; const plane=new THREE.Plane(), ray=new THREE.Raycaster();
+function pointerRay(e){ const r=canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),orbitCam); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
+function inInset(p){ return p.x>inset.x&&p.x<inset.x+inset.w&&p.y>inset.y&&p.y<inset.y+inset.h; }
+function hitMarker(e){ pointerRay(e); return nearMarker(e); }
+canvas.addEventListener('pointerdown',e=>{
+  if(mode!=='drag'||e.button!==0||camOnly(e)) return;
+  const j=hitMarker(e); if(!j) return;
+  e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+  orbit.enabled=false; select(j);
+  const n=BODY.has(base(j.name))?'pelvis':j.name;
+  const start=wpos(joints[n]);
+  plane.setFromNormalAndCoplanarPoint(orbitCam.getWorldDirection(v3()).negate(),start);
+  const hit=ray.ray.intersectPlane(plane,v3())||start.clone();
+  drag={n,grab:hit.sub(start),pel:pelvis.position.clone(),startHit:hit.clone().add(start),
+    feet:{L:wpos(joints.ankle_L),R:wpos(joints.ankle_R)}};
+  canvas.style.cursor='grabbing';
+},true);
+canvas.addEventListener('pointermove',e=>{
+  if(mode!=='drag') return;
+  if(!drag){ if(!e.buttons) canvas.style.cursor=hitMarker(e)?'grab':''; return; }
+  pointerRay(e); const p=ray.ray.intersectPlane(plane,v3()); if(!p) return;
+  if(drag.n==='pelvis'){
+    pelvis.position.copy(drag.pel).add(p.clone().sub(drag.startHit));
+    if($('plant').checked) for(const s of ['L','R']) ccd('ankle_'+s,['knee_'+s,'hip_'+s],drag.feet[s]);
+  }else{
+    const t=p.sub(drag.grab), ch=CHAIN[base(drag.n)];
+    if(ch) ccd(drag.n,ch.map(c=>c+(c==='chest'||c==='spine'||c==='neck'?'':side(drag.n))),t);
+  }
+  syncSliders();
+});
+function endDrag(e){ if(!drag) return; drag=null; orbit.enabled=!big; canvas.style.cursor=''; lastDrag=performance.now(); try{canvas.releasePointerCapture(e.pointerId);}catch(_){} }
+canvas.addEventListener('pointerup',endDrag); canvas.addEventListener('pointercancel',endDrag);
+
+/* mirror the whole pose: left and right swap, the middle turns the other way */
+function flipPose(){
+  const r=n=>joints[n].rotation;
+  for(const p of PAIRS){ const a=r(p+'_L').clone(), b=r(p+'_R').clone(); r(p+'_L').set(b.x,-b.y,-b.z); r(p+'_R').set(a.x,-a.y,-a.z); }
+  for(const n of ['pelvis','spine','chest','neck','head']){ const e=r(n); e.set(e.x,-e.y,-e.z); }
+  syncSliders();
+}
+$('flip').onclick=flipPose;
+
+/* ---------- memory: the pose you were working on, undo / redo, saved poses ---------- */
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(_){return d;}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(_){return false;}}};
+const K_NOW='pcd.current.v1', K_LIB='pcd.library.v1', K_PEN='pcd.pen.v1', K_FOLD='pcd.fold.v1';
+const r4=x=>Math.round(x*1e4)/1e4;
+function getState(){
+  const J={}; for(const n in joints){const e=joints[n].rotation; J[n]=[r4(e.x),r4(e.y),r4(e.z)];}
+  return {joints:J,pelvis:pelvis.position.toArray().map(r4),
+    cam:{pos:shotCam.position.toArray().map(r4),rot:[r4(shotCam.rotation.x),r4(shotCam.rotation.y),r4(shotCam.rotation.z)],
+      focal:st.focal,roll:Math.round(roll),aspect:$('aspect').value,aim:$('aim').checked,aimT:$('aimT').value},
+    style:$('style').value};
+}
+function setState(s,withCam=true){
+  if(!s||!s.joints) return;
+  for(const n in s.joints) if(joints[n]) joints[n].rotation.set(...s.joints[n]);
+  if(s.pelvis) pelvis.position.fromArray(s.pelvis);
+  if(withCam&&s.cam){ const c=s.cam;
+    shotCam.position.fromArray(c.pos); shotCam.rotation.set(...c.rot); setFocal(c.focal); setRollUI(c.roll||0);
+    $('aspect').value=c.aspect; st.aspect=+c.aspect; shotCam.aspect=st.aspect; shotCam.updateProjectionMatrix();
+    $('aim').checked=!!c.aim; $('aimT').value=c.aimT||'chest'; if(!c.aim) shotCam.rotation.z=(c.roll||0)*D; }
+  if(s.style){ $('style').value=s.style; setStyle(s.style==='m'); }
+  syncSliders();
+}
+let undo=[], redo=[], snap='', pressing=false, statusT=0;
+function status(t){ $('status').textContent=$('toast').textContent=t; $('toast').classList.add('on'); clearTimeout(statusT); statusT=setTimeout(()=>{$('status').textContent=''; $('toast').classList.remove('on');},2500); }
+addEventListener('pointerdown',()=>pressing=true,true); addEventListener('pointerup',()=>pressing=false,true);
+/* every 300 ms: if something changed and nothing is being dragged, that's one undo step, remembered */
+function settle(){
+  if(pressing||drag) return;
+  const now=JSON.stringify(getState()); if(now===snap) return;
+  if(snap){ undo.push(snap); if(undo.length>100) undo.shift(); redo=[]; }
+  snap=now; store.set(K_NOW,{state:JSON.parse(now),orbit:{pos:orbitCam.position.toArray(),target:orbit.target.toArray()},current});
+}
+function stepBack(from,to,label){ if(!from.length) return status('Nothing to '+label.toLowerCase()); to.push(snap); snap=from.pop(); setState(JSON.parse(snap)); status(label); }
+$('undo').onclick=()=>stepBack(undo,redo,'Undo'); $('redo').onclick=()=>stepBack(redo,undo,'Redo');
+
+let lib=store.get(K_LIB,[]), current=null, delArm=null;
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function thumb(){
+  const [W,H]=outSize().map(v=>Math.round(v/12));
+  ex=ex||new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); ex.setSize(W,H,false);
+  hideRig(true); markers.forEach(m=>m.visible=false);
+  ex.render(scene,shotCam);
+  markers.forEach(m=>m.visible=true); hideRig(false);
+  return ex.domElement.toDataURL('image/jpeg',0.75);
+}
+function when(t){ const d=new Date(t); return d.toLocaleDateString(undefined,{day:'numeric',month:'short'})+' '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}); }
+function drawLib(){
+  $('libEmpty').hidden=lib.length>0;
+  $('lib').innerHTML=lib.map((p,i)=>`<div class="pose${p.id===current?' cur':''}"><img src="${p.img||''}" alt=""><div><b title="${esc(p.name)}">${esc(p.name)}</b><small>${when(p.t)}</small>
+    <div class="btns"><button data-a="load" data-i="${i}">Load</button><button data-a="upd" data-i="${i}" title="Save what's on stage into this pose">Update</button><button data-a="ren" data-i="${i}">Rename</button><button data-a="del" data-i="${i}" class="${delArm===p.id?'warn':''}">${delArm===p.id?'Sure?':'✕'}</button></div></div></div>`).join('');
+}
+function saveLib(){ if(!store.set(K_LIB,lib)) status('Could not save - this browser blocks storage. Use "Copy all as code".'); drawLib(); }
+$('savePose').onclick=()=>{
+  const name=$('pname').value.trim()||'Pose '+(lib.length+1);
+  const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,t:Date.now(),state:getState(),img:thumb()};
+  lib.unshift(p); current=p.id; $('pname').value=''; saveLib(); status('Saved “'+name+'”');
+};
+$('pname').addEventListener('keydown',e=>{ if(e.key==='Enter') $('savePose').click(); });
+$('lib').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return; const i=+b.dataset.i, p=lib[i]; if(!p) return;
+  const a=b.dataset.a; if(a!=='del') delArm=null;
+  if(a==='load'){ setState(p.state,$('libCam').checked); current=p.id; drawLib(); status('Loaded “'+p.name+'”'); }
+  if(a==='upd'){ p.state=getState(); p.t=Date.now(); p.img=thumb(); current=p.id; saveLib(); status('Updated “'+p.name+'”'); }
+  if(a==='ren'){ const row=b.closest('.pose').querySelector('b'); const inp=document.createElement('input'); inp.type='text'; inp.value=p.name; row.replaceWith(inp); inp.focus(); inp.select();
+    const done=ok=>{ if(ok&&inp.value.trim()) p.name=inp.value.trim().slice(0,60); saveLib(); };
+    inp.addEventListener('keydown',ev=>{ if(ev.key==='Enter') done(true); if(ev.key==='Escape') done(false); }); inp.addEventListener('blur',()=>done(true)); }
+  if(a==='del'){ if(delArm===p.id){ lib.splice(i,1); delArm=null; if(current===p.id) current=null; saveLib(); status('Deleted “'+p.name+'”'); } else { delArm=p.id; drawLib(); } }
+});
+$('libCopy').onclick=async()=>{
+  const code='POSES:'+btoa(unescape(encodeURIComponent(JSON.stringify(lib.map(({img,...p})=>p)))));
+  try{ await navigator.clipboard.writeText(code); status('Copied '+lib.length+' pose(s) as code'); }
+  catch(_){ $('libPaste').hidden=false; $('libCode').value=code; $('libCode').select(); status('Select the code and copy it'); }
+};
+$('libPasteBtn').onclick=()=>{ $('libPaste').hidden=false; $('libCode').value=''; $('libCode').focus(); };
+$('libCancel').onclick=()=>$('libPaste').hidden=true;
+function addPoses(arr){   // poses from a code or a file; the ones already here (same id) are skipped
+  if(!Array.isArray(arr)) throw new Error('not poses');
+  const had=new Set(lib.map(p=>p.id)), was=getState(); let n=0, skip=0;
+  for(const p of arr){ if(!(p&&p.state&&p.state.joints)) continue; if(had.has(p.id)){ skip++; continue; }
+    if(!p.img){ setState(p.state,true); p.img=thumb(); } lib.push(p); had.add(p.id); n++; }
+  setState(was,true); saveLib(); status('Added '+n+' pose(s)'+(skip?', '+skip+' already here':''));
+}
+$('libAdd').onclick=()=>{
+  try{
+    const t=$('libCode').value.trim(); addPoses(JSON.parse(decodeURIComponent(escape(atob(t.replace(/^POSES:/,''))))));
+    $('libPaste').hidden=true;
+  }catch(_){ status('That code didn\'t work - copy the whole thing, starting with POSES:'); }
+};
+/* saving a file: inside Claude (the online copy) through Claude's own save prompt; installed / anywhere else a normal download */
+let dlCap=null; if(window.claude&&window.claude.use) window.claude.use('downloads').then(d=>dlCap=d).catch(()=>{});
+async function download(name,blob){
+  if(dlCap){ try{ await dlCap.save({filename:name,data:blob}); return true; }
+    catch(e){ status(e&&e.code==='declined'?'Not saved':'Saving files doesn\'t work here - use "Copy all as code"'); return false; } }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000); return true;
+}
+const stamp=()=>new Date().toISOString().slice(0,16).replace('T',' ').replace(':','-');
+$('libFile').onclick=async()=>{
+  if(!lib.length) return status('Nothing saved yet');
+  if(await download('Poses '+stamp()+'.json',new Blob([JSON.stringify({app:'pose-camera-director',v:1,poses:lib})],{type:'application/json'})))
+    status('Saved '+lib.length+' pose(s) to a file - look in Downloads');
+};
+$('libOpen').onclick=()=>$('libFileIn').click();
+$('libFileIn').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{ const d=JSON.parse(await f.text()); addPoses(Array.isArray(d)?d:d.poses); }catch(_){ status('That file isn\'t a poses file'); }
+};
+function startMemory(){
+  const m=store.get(K_NOW,null);
+  if(m&&m.state){ setState(m.state,true); if(m.orbit){ orbitCam.position.fromArray(m.orbit.pos); orbit.target.fromArray(m.orbit.target); } current=m.current||null; status('Welcome back - your last pose is here'); }
+  const pn=store.get(K_PEN,null); if(pn) setPen(!!pn.seen,pn.only!==false);
+  if(store.get(K_FOLD,false)&&!NARROW.matches) document.body.classList.add('fold');
+  snap=JSON.stringify(getState()); drawLib(); setInterval(settle,300);
+  addEventListener('pagehide',()=>{ pressing=false; drag=null; settle(); store.set(K_NOW,{state:getState(),orbit:{pos:orbitCam.position.toArray(),target:orbit.target.toArray()},current}); });
+}
+
+/* the toolbar on the stage + the panel: docked on wide screens (☰ folds it away), a sheet over the stage on phones */
+const NARROW=matchMedia('(max-width:760px)');
+$('bar').addEventListener('click',e=>{ const m=e.target.dataset.m; if(m) setMode(m); });
+$('tUndo').onclick=()=>$('undo').click(); $('tRedo').onclick=()=>$('redo').click(); $('tBig').onclick=toggleBig;
+$('tPanel').onclick=()=>{ if(NARROW.matches) document.body.classList.toggle('open');
+  else store.set(K_FOLD,document.body.classList.toggle('fold')); };
+$('panelX').onclick=$('scrim').onclick=()=>document.body.classList.remove('open');
+
+/* keys (not while typing in a box) */
+addEventListener('keydown',e=>{
+  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)&&document.activeElement.type!=='range'&&document.activeElement.type!=='checkbox';
+  const mod=e.ctrlKey||e.metaKey;
+  if(mod&&e.key.toLowerCase()==='z'&&!typing){ e.preventDefault(); e.shiftKey?$('redo').click():$('undo').click(); return; }
+  if(mod&&e.key.toLowerCase()==='y'&&!typing){ e.preventDefault(); $('redo').click(); return; }
+  if(typing||mod||e.altKey) return;
+  const k=e.key.toLowerCase(), M={g:'drag',r:'joint',m:'body',t:'bodyrot',c:'cam'};
+  if(M[k]){ setMode(M[k]); return; }
+  if(k==='b'){ toggleBig(); return; }
+  if(e.key==='Escape'){ $('ov').style.display='none'; document.body.classList.remove('open'); select(null); tc.detach(); }
+  if(k==='p') $('tPanel').click();
+});
+
+/* ---------- render ---------- */
+function fit(W,H,a){let w=W,h=W/a; if(h>H){h=H;w=H*a;} return {w,h};}
+function draw(cam,x,y,w,h,isShot){
+  renderer.setViewport(x,y,w,h); renderer.setScissor(x,y,w,h);
+  if(!isShot){cam.aspect=w/h;cam.updateProjectionMatrix();}
+  hideRig(isShot); renderer.render(scene,cam); hideRig(false);
+}
+function loop(){
+  requestAnimationFrame(loop);
+  const W=view.clientWidth, H=view.clientHeight;
+  if(canvas.width!==Math.floor(W*renderer.getPixelRatio())||canvas.height!==Math.floor(H*renderer.getPixelRatio())) renderer.setSize(W,H,false);
+  orbit.update();
+  if($('aim').checked){ shotCam.lookAt(target($('aimT').value)); shotCam.rotation.z=roll*D; }
+  shotCam.updateMatrixWorld();
+  hCam.position.copy(shotCam.getWorldPosition(v3())); hCam.quaternion.copy(shotCam.getWorldQuaternion(new THREE.Quaternion()));
+  hCam.fov=shotCam.fov; hCam.aspect=st.aspect; hCam.updateProjectionMatrix(); hCam.updateMatrixWorld(); helper.update();
+  renderer.setScissorTest(true); renderer.setScissor(0,0,W,H); renderer.setClearColor(0x0c0e11); renderer.clear();
+  const m=14, iw0=Math.min(W*0.36,440);
+  if(!big){
+    draw(orbitCam,0,0,W,H,false);
+    const s=fit(iw0,H*0.48,st.aspect); inset={x:W-s.w-m,y:H-s.h-m,w:s.w,h:s.h};
+    draw(shotCam,inset.x,m,s.w,s.h,true);
+  }else{
+    const s=fit(W-20,H-20,st.aspect), bx=(W-s.w)/2, by=(H-s.h)/2;
+    draw(shotCam,bx,by,s.w,s.h,true);
+    const iw=Math.min(W*0.3,340), ih=iw*0.66; inset={x:W-iw-m,y:H-ih-m,w:iw,h:ih};
+    draw(orbitCam,inset.x,m,iw,ih,false);
+  }
+  const fr=$('frame').style, b=big?(()=>{const s=fit(W-20,H-20,st.aspect);return{x:(W-s.w)/2,y:(H-s.h)/2,w:s.w,h:s.h};})():inset;
+  fr.left=b.x+'px'; fr.top=b.y+'px'; fr.width=b.w+'px'; fr.height=b.h+'px';
+  const t=describe(); if(t!==lastTxt){lastTxt=t;$('prompt').value=t;}
+}
+applyPose(POSES['Stand']); placeCam(CAMS['¾ view']); setFocal(35); select(joints.shoulder_R); setMode('drag');
+startMemory();
+loop();
+/* the app keeps a copy of itself on the device (works offline) and asks the browser to keep saved poses for good */
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
+navigator.storage?.persist?.().catch(()=>{});
+}
+</script>
+</body></html>
