@@ -81,6 +81,20 @@ kbd{background:#2b313b;border:1px solid #3a414d;border-radius:4px;padding:0 4px;
   #bar{gap:4px;left:6px;right:6px}#bar .gap{display:none}#bar button{padding:6px 8px;min-width:38px}
 }
 @media(min-width:761px){#scrim{display:none}#panelX{display:none}}
+/* every section folds (its heading is the switch, remembered); help texts sit behind a "How it works" button */
+section>h2{cursor:pointer;user-select:none;-webkit-user-select:none;margin:0;justify-content:flex-start}
+section>h2 #jname{margin-left:auto}
+section>h2 .chev{display:inline-block;width:14px;color:var(--mute);transition:transform .15s;margin-right:4px}
+section.closed>h2 .chev{transform:rotate(-90deg)}
+section>h2+*{margin-top:8px}
+section.closed>*:not(h2){display:none!important}
+section>h2:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+details.help{margin:8px 0 0}
+details.help summary{cursor:pointer;color:var(--acc);font-size:12.5px;list-style:none;display:inline-block;padding:4px 0}
+details.help summary::-webkit-details-marker{display:none}
+details.help summary::before{content:"ⓘ ";}
+details.help ul{margin:6px 0 0;padding-left:18px;color:var(--mute);font-size:12.5px}
+details.help li{margin:3px 0}
 #panelX{float:right;margin:-4px -4px 0 8px}
 #toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:#1c2027ee;border:1px solid #363d49;color:var(--acc);padding:6px 14px;border-radius:20px;font-size:13px;pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
 #toast.on{opacity:1}
@@ -95,49 +109,62 @@ body:not(.fold) #toast{display:none}
 <p id="status" role="status"></p>
 <div class="btns"><button id="undo" title="Ctrl/Cmd+Z">↶ Undo</button><button id="redo" title="Ctrl/Cmd+Shift+Z">↷ Redo</button></div>
 
-<section><h2>Tool</h2>
+<section data-k="tool"><h2>Tool</h2>
 <div class="row">Body<select id="style"><option value="s">Stick figure (coloured sides)</option><option value="m">Mannequin, neutral (grey)</option><option value="w">Mannequin, woman (grey)</option></select><span></span></div>
 <div class="btns" id="modes">
 <button data-m="drag" class="on">Drag joint</button><button data-m="joint">Rotate joint</button><button data-m="body">Move body</button><button data-m="bodyrot">Turn body</button><button data-m="cam">Move camera</button><button data-m="camrot">Rotate camera</button>
 </div>
-<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the middle dot of the hips to move the body; the dot between the shoulders bends the upper body; a shoulder dot moves only that shoulder (forward, back, a shrug); a hip dot tilts the hips (feet stay planted). Tap empty space (outside the arrows / rings) to let go of a joint, then pick another. The picked dot gets <b>arrows</b> (move along one line only) and <b>squares</b> (move flat, e.g. only forward/back and sideways). <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
-<p class="hint"><b>Tablet / phone</b>: one finger turns the stage, two fingers pinch and slide. Once you've used a pen, <b>only the pen poses</b> - fingers and your resting hand move the camera and never touch the figure (tap the ✎ chip to switch that off). Pen side button + drag = slide the stage.</p>
 <label class="chk"><input type="checkbox" id="plant" checked> Feet stay planted when I drag the hips</label>
 <label class="chk"><input type="checkbox" id="armBody" checked> Arrows turn with the body (off: with the stage)</label>
-<p class="hint">Keys: <kbd>G</kbd> drag · <kbd>R</kbd> rotate · <kbd>M</kbd> move body · <kbd>T</kbd> turn body · <kbd>C</kbd> camera · <kbd>B</kbd> big view · <kbd>P</kbd> panel · <kbd>Esc</kbd> deselect · <kbd>Ctrl/Cmd+Z</kbd> undo</p></section>
+<details class="help"><summary>How it works</summary>
+<ul>
+<li><b>Drag joint</b>: grab a dot and pull - the limb follows and stays attached.</li>
+<li>The picked dot gets <b>arrows</b> (move along one line) and <b>squares</b> (move flat on a plane). Its centre = free drag.</li>
+<li><b>Middle of the hips</b> moves the whole body. <b>Between the shoulders</b> bends the upper body.</li>
+<li><b>A shoulder</b> moves only that shoulder (forward, back, a shrug). <b>A hip</b> tilts the hips; the feet stay planted.</li>
+<li>Tap <b>empty space</b> (outside the arrows / rings) to let go, then pick another dot.</li>
+<li><b>Rotate joint</b>: pick a dot, turn the coloured rings.</li>
+<li><b>Stage</b>: drag empty space to orbit, scroll to zoom, right‑drag to slide.</li>
+<li><b>Tablet / phone</b>: one finger turns the stage, two fingers pinch and slide. After you use a pen, only the pen poses - fingers and a resting hand move the stage (tap the ✎ chip to switch). Pen side button + drag = slide.</li>
+<li><b>Keys</b>: <kbd>G</kbd> drag · <kbd>R</kbd> rotate · <kbd>M</kbd> move body · <kbd>T</kbd> turn body · <kbd>C</kbd> camera · <kbd>B</kbd> big view · <kbd>P</kbd> panel · <kbd>Esc</kbd> let go · <kbd>Ctrl/Cmd+Z</kbd> undo</li>
+</ul></details></section>
 
-<section><h2>Joint <span id="jname">none selected</span></h2>
+<section data-k="joint"><h2>Joint <span id="jname">none selected</span></h2>
 <div class="row">Pick<select id="jpick"></select><span></span></div>
 <div class="row">X<input type="range" id="rx" min="-180" max="180" value="0"><output id="ox">0°</output></div>
 <div class="row">Y<input type="range" id="ry" min="-180" max="180" value="0"><output id="oy">0°</output></div>
 <div class="row">Z<input type="range" id="rz" min="-180" max="180" value="0"><output id="oz">0°</output></div>
 <div class="btns"><button id="resetJ">Reset joint</button><button id="mirLR">Copy left → right</button><button id="mirRL">Copy right → left</button><button id="flip">Mirror whole pose</button></div></section>
 
-<section><h2>My poses</h2>
-<div class="btns"><input type="text" id="pname" placeholder="Name this pose" maxlength="60"><button id="savePose">Save</button></div>
-<label class="chk"><input type="checkbox" id="libCam" checked> Loading a pose also brings back its camera</label>
-<div id="lib"></div>
-<p class="hint" id="libEmpty">Nothing saved yet. Your work in progress is remembered anyway - reload and it's still here.</p>
-<div class="btns"><button id="libFile">Save poses to a file</button><button id="libOpen">Open a poses file…</button><input type="file" id="libFileIn" accept=".json,application/json" hidden></div>
-<div class="btns"><button id="libCopy">Copy all as code</button><button id="libPasteBtn">Add from code…</button></div>
-<div id="libPaste" hidden><textarea id="libCode" placeholder="Paste a pose code here"></textarea><div class="btns"><button id="libAdd">Add these poses</button><button id="libCancel">Cancel</button></div></div>
-<p class="hint">Saved poses live on this device. Now and then <b>Save poses to a file</b> - that's your backup, and how you move them to the tablet, the phone or the Mac (open the file there). Poses you already have are skipped.</p></section>
-
-<section><h2>Pose presets</h2><div class="btns" id="poses"></div></section>
-
-<section><h2>Camera</h2>
+<section data-k="camera"><h2>Camera</h2>
 <div class="btns" id="camPresets"></div>
 <div class="row">Lens<input type="range" id="focal" min="12" max="200" value="35"><output id="of">35mm</output></div>
 <div class="row">Tilt<input type="range" id="roll" min="-45" max="45" value="0"><output id="or">0°</output></div>
 <div class="row">Frame<select id="aspect"><option value="1">1:1</option><option value="0.6667" selected>2:3 portrait</option><option value="1.5">3:2 landscape</option><option value="0.5625">9:16 tall</option><option value="1.7778">16:9 wide</option></select><span></span></div>
-<label class="chk"><input type="checkbox" id="aim" checked> Keep camera aimed at <select id="aimT"><option value="head">head</option><option value="chest" selected>chest</option><option value="pelvis">hips</option><option value="feet">feet</option></select></label>
+<label class="chk"><input type="checkbox" id="aim" checked> Keep camera aimed at <select id="aimT"><option value="head">head</option><option value="neck">neck (face + chest)</option><option value="chest" selected>chest</option><option value="pelvis">hips</option><option value="feet">feet</option></select></label>
 <div class="btns"><button id="big">Swap big view</button></div></section>
 
-<section><h2>Shot description</h2>
+<section data-k="poses"><h2>My poses</h2>
+<div class="btns"><input type="text" id="pname" placeholder="Name this pose" maxlength="60"><button id="savePose">Save</button></div>
+<label class="chk"><input type="checkbox" id="libCam" checked> Loading a pose also brings back its camera</label>
+<div id="lib"></div>
+<p class="hint" id="libEmpty">Nothing saved yet.</p>
+<div class="btns"><button id="libFile">Save poses to a file</button><button id="libOpen">Open a poses file…</button><input type="file" id="libFileIn" accept=".json,application/json" hidden></div>
+<div class="btns"><button id="libCopy">Copy all as code</button><button id="libPasteBtn">Add from code…</button></div>
+<div id="libPaste" hidden><textarea id="libCode" placeholder="Paste a pose code here"></textarea><div class="btns"><button id="libAdd">Add these poses</button><button id="libCancel">Cancel</button></div></div>
+<details class="help"><summary>About saving</summary>
+<ul><li>Saved poses live on this device; your work in progress is remembered anyway.</li>
+<li>Now and then <b>Save poses to a file</b> - that's your backup, and how you move them to the tablet, the phone or the Mac (open the file there). Poses you already have are skipped.</li></ul></details></section>
+
+<section data-k="presets"><h2>Pose presets</h2><div class="btns" id="poses"></div></section>
+
+<section data-k="shot"><h2>Shot description</h2>
 <textarea id="prompt" readonly></textarea>
 <div class="btns"><button id="copy">Copy text</button><button id="exp">Camera image</button><button id="expM">Mannequin image</button><button id="expO">OpenPose skeleton</button></div>
 <label class="chk"><input type="checkbox" id="clean"> Plain background, no floor</label>
-<p class="hint"><b>Mannequin image</b>: solid grey figure with the floor, the closest match to what AnyPose was trained on. Use it as image 2. <b>OpenPose skeleton</b>: standard coloured 18‑point skeleton on black for ControlNet / DWPose workflows.</p></section>
+<details class="help"><summary>Which image to use</summary>
+<ul><li><b>Mannequin image</b>: solid grey figure with the floor, the closest match to what AnyPose was trained on. Use it as image 2.</li>
+<li><b>OpenPose skeleton</b>: standard coloured 18‑point skeleton on black for ControlNet / DWPose workflows.</li></ul></details></section>
 </div>
 
 <div id="view"><canvas id="c"></canvas><div id="frame"><span>CAMERA VIEW</span></div>
@@ -265,14 +292,19 @@ const wsph=(r,m=WOM)=>new THREE.Mesh(new THREE.SphereGeometry(r,32,22),m);
 function buildWoman(){
   const J_=joints;
   // hips: wide, rounded; buttocks behind
-  lathe(pelvis,[[-0.135,0.03],[-0.11,0.12],[-0.06,0.168],[0,0.172],[0.05,0.152],[0.1,0.123],[0.14,0.114]],{sz:0.64});
+  lathe(pelvis,[[-0.135,0.03],[-0.11,0.12],[-0.06,0.168],[0,0.172],[0.05,0.152],[0.1,0.126],[0.14,0.115],[0.17,0.112],[0.185,0.1]],{sz:0.64});
   for(const x of [1,-1]) wadd(pelvis,wsph(0.096),[0.072*x,-0.062,-0.058],[1,1.02,0.86]);
   // waist + belly, then the ribcage narrowing into the neck
-  lathe(spine,[[-0.06,0.117],[0,0.111],[0.08,0.118],[0.16,0.128],[0.21,0.132]],{sz:0.68});
-  wadd(spine,wsph(0.008,WDARK),[0,0.005,0.075]);                                   // navel
-  lathe(chest,[[-0.14,0.13],[-0.06,0.14],[0.02,0.139],[0.08,0.124],[0.12,0.09],[0.15,0.045]],{sz:0.66});
+  /* proportions checked against the 8-heads figure (she's 1.79 m: one head = 22 cm): shoulder line 1.44 m,
+     bust apex half a head under it (1.33 m), navel 3 heads from the top (1.12 m), waist narrowest just above it,
+     widest hips + crotch at 4 heads (0.9 m), elbows at the waist, wrists at the crotch, knees ~0.49 m.
+     The torso pieces overlap and cross at a shallow angle - no hard rings an image generator could read as a
+     waistband or the edge of a top. */
+  lathe(spine,[[-0.04,0.105],[0,0.11],[0.04,0.112],[0.1,0.119],[0.16,0.128],[0.21,0.132],[0.235,0.12]],{sz:0.68});
+  wadd(spine,wsph(0.008,WDARK),[0,0.025,0.075]);                                   // navel
+  lathe(chest,[[-0.155,0.112],[-0.1,0.126],[-0.06,0.138],[0.02,0.139],[0.08,0.124],[0.12,0.09],[0.15,0.045]],{sz:0.66});
   for(const x of [1,-1]){
-    wadd(chest,wsph(0.066),[0.063*x,-0.07,0.08],[1,0.93,0.97],[0,0.25*x,0]);   // bust
+    wadd(chest,wsph(0.064),[0.062*x,-0.012,0.078],[1,0.95,0.97],[0,0.25*x,0]);   // bust: apex ~11 cm under the shoulder line
     const c=J_[x>0?'clav_L':'clav_R'];
     wadd(c,new THREE.Mesh(new THREE.CapsuleGeometry(0.044,0.12,8,20),WOM),[0.085*x,-0.018,-0.005],[1,1,0.85],[0,0,Math.PI/2-0.16*x]); // sloped shoulder
     wadd(J_['shoulder_'+(x>0?'L':'R')],wsph(0.048),[0,-0.01,0],[1,1.12,1]);      // deltoid
@@ -837,7 +869,21 @@ $('libFileIn').onchange=async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return;
   try{ const d=JSON.parse(await f.text()); addPoses(Array.isArray(d)?d:d.poses); }catch(_){ status('That file isn\'t a poses file'); }
 };
+/* every section folds: tap its heading; which ones are folded is remembered */
+const K_SEC='pcd.sections.v1';
+function initSections(){
+  const closed=new Set(store.get(K_SEC,[]));
+  document.querySelectorAll('#panel section[data-k]').forEach(sec=>{
+    const h=sec.querySelector('h2'), c=document.createElement('span'); c.className='chev'; c.textContent='▾'; h.prepend(c);
+    h.tabIndex=0; h.setAttribute('role','button');
+    const set=v=>{ sec.classList.toggle('closed',v); h.setAttribute('aria-expanded',String(!v)); };
+    set(closed.has(sec.dataset.k));
+    const toggle=()=>{ set(!sec.classList.contains('closed')); store.set(K_SEC,[...document.querySelectorAll('#panel section.closed')].map(x=>x.dataset.k)); };
+    h.onclick=toggle; h.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); e.stopPropagation(); toggle(); } };
+  });
+}
 function startMemory(){
+  initSections();
   const m=store.get(K_NOW,null);
   if(m&&m.state){ setState(m.state,true); if(m.orbit){ orbitCam.position.fromArray(m.orbit.pos); orbit.target.fromArray(m.orbit.target); } current=m.current||null; status('Welcome back - your last pose is here'); }
   const pn=store.get(K_PEN,null); if(pn) setPen(!!pn.seen,pn.only!==false);
