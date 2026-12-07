@@ -100,9 +100,10 @@ body:not(.fold) #toast{display:none}
 <div class="btns" id="modes">
 <button data-m="drag" class="on">Drag joint</button><button data-m="joint">Rotate joint</button><button data-m="body">Move body</button><button data-m="bodyrot">Turn body</button><button data-m="cam">Move camera</button><button data-m="camrot">Rotate camera</button>
 </div>
-<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the hips to move the body. <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
+<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the hips to move the body. The picked dot gets <b>arrows</b> (move along one line only) and <b>squares</b> (move flat, e.g. only forward/back and sideways). <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
 <p class="hint"><b>Tablet / phone</b>: one finger turns the stage, two fingers pinch and slide. Once you've used a pen, <b>only the pen poses</b> - fingers and your resting hand move the camera and never touch the figure (tap the ✎ chip to switch that off). Pen side button + drag = slide the stage.</p>
 <label class="chk"><input type="checkbox" id="plant" checked> Feet stay planted when I drag the hips</label>
+<label class="chk"><input type="checkbox" id="armBody" checked> Arrows turn with the body (off: with the stage)</label>
 <p class="hint">Keys: <kbd>G</kbd> drag · <kbd>R</kbd> rotate · <kbd>M</kbd> move body · <kbd>T</kbd> turn body · <kbd>C</kbd> camera · <kbd>B</kbd> big view · <kbd>P</kbd> panel · <kbd>Esc</kbd> deselect · <kbd>Ctrl/Cmd+Z</kbd> undo</p></section>
 
 <section><h2>Joint <span id="jname">none selected</span></h2>
@@ -259,7 +260,15 @@ const COARSE=matchMedia('(pointer:coarse)').matches;   // a touch screen: bigger
 const tc=new TransformControls(orbitCam,canvas); tc.setSize(COARSE?1.15:.85); scene.add(tc);
 let lastDrag=0;
 tc.addEventListener('dragging-changed',e=>{orbit.enabled=!e.value; lastDrag=performance.now();});
-tc.addEventListener('objectChange',()=>{ if(tc.object===sel) syncSliders(); if(tc.object===shotCam&&mode==='camrot') setRollUI(shotCam.rotation.z/D); });
+/* Drag joint with arrows: the camera's arrows + squares sit on an invisible handle at the picked joint; moving the
+   handle pulls the joint after it with the same "limb stays attached" maths as the free drag (dragTo). Between
+   drags the handle follows the joint (loop), so it's always where the dot is. */
+const handle=new THREE.Object3D(); scene.add(handle);
+let hd=null;
+tc.addEventListener('mouseDown',()=>{ if(tc.object===handle&&sel) hd=dragStart(sel,handle.position.clone()); });
+tc.addEventListener('mouseUp',()=>{ hd=null; placeHandle(); });
+tc.addEventListener('objectChange',()=>{ if(tc.object===handle&&hd) dragTo(hd,handle.position.clone());
+  if(tc.object===sel) syncSliders(); if(tc.object===shotCam&&mode==='camrot') setRollUI(shotCam.rotation.z/D); });
 
 /* ---------- state & UI ---------- */
 let sel=null, mode='joint', big=false, roll=0;
@@ -271,6 +280,7 @@ function select(j){
   sel=j; if(j){const m=j.userData.marker; m.userData.c=m.userData.c??m.material.color.getHex(); m.material.color.setHex(0xffe000); m.scale.setScalar(1.5); $('jpick').value=j.name;}
   $('jname').textContent=j?nice(j.name):'none selected'; syncSliders();
   if(j&&mode!=='drag') setMode('joint');
+  if(mode==='drag'){ if(j) attachHandle(); else tc.detach(); }
 }
 function syncSliders(){ for(const a of ['x','y','z']){ const v=sel?Math.round(sel.rotation[a]/D):0; $('r'+a).value=v; $('o'+a).textContent=v+'°'; } }
 for(const a of ['x','y','z']) $('r'+a).addEventListener('input',e=>{ if(!sel) return; sel.rotation[a]=+e.target.value*D; $('o'+a).textContent=e.target.value+'°'; });
@@ -278,6 +288,7 @@ function setMode(m){
   mode=m; document.querySelectorAll('#modes button,#bar [data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
   tc.detach();
   if(m==='joint'&&sel){tc.setMode('rotate');tc.setSpace('local');tc.attach(sel);}
+  if(m==='drag'&&sel) attachHandle();
   canvas.style.cursor='';
   if(m==='body'){tc.setMode('translate');tc.setSpace('world');tc.attach(pelvis);}
   if(m==='bodyrot'){tc.setMode('rotate');tc.setSpace('local');tc.attach(pelvis);}
@@ -558,35 +569,54 @@ function ccd(effName,chain,target){
     if(wpos(eff).distanceTo(target)<0.002) break;
   }
 }
+function placeHandle(){
+  if(!sel) return; root.updateMatrixWorld(true); handle.position.copy(wpos(sel));
+  const {f}=basis(); handle.rotation.set(0,$('armBody').checked?Math.atan2(f.x,f.z):0,0);   // arrows turn with the body
+}
+function attachHandle(){ placeHandle(); tc.setMode('translate'); tc.setSpace('local'); tc.attach(handle); }
+$('armBody').onchange=placeHandle;
+/* what a drag needs to remember: which joint really moves (the hips / lower spine / a hip move the whole body),
+   where the grab started, the body and the feet as they were */
+function dragStart(j,start){ return {n:BODY.has(base(j.name))?'pelvis':j.name,start,pel:pelvis.position.clone(),
+  feet:{L:wpos(joints.ankle_L),R:wpos(joints.ankle_R)}}; }
+function dragTo(d,t){   // t = where the grabbed point should be now
+  if(d.n==='pelvis'){
+    pelvis.position.copy(d.pel).add(t.clone().sub(d.start));
+    if($('plant').checked) for(const s of ['L','R']) ccd('ankle_'+s,['knee_'+s,'hip_'+s],d.feet[s]);
+  }else{
+    const ch=CHAIN[base(d.n)];
+    if(ch) ccd(d.n,ch.map(c=>c+(c==='chest'||c==='spine'||c==='neck'?'':side(d.n))),t);
+  }
+  syncSliders();
+}
+/* is the pointer on one of the handle's arrows / squares? (the centre box counts as the dot = free drag) */
+function onArrow(e){
+  if(tc.object!==handle||!tc.enabled||!tc.visible) return false;
+  const r=canvas.getBoundingClientRect();
+  tc.pointerHover({x:(e.clientX-r.left)/r.width*2-1,y:-((e.clientY-r.top)/r.height)*2+1,button:e.button});
+  return tc.axis&&tc.axis!=='XYZ';
+}
 let drag=null; const plane=new THREE.Plane(), ray=new THREE.Raycaster();
 function pointerRay(e){ const r=canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),orbitCam); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
 function inInset(p){ return p.x>inset.x&&p.x<inset.x+inset.w&&p.y>inset.y&&p.y<inset.y+inset.h; }
 function hitMarker(e){ pointerRay(e); return nearMarker(e); }
 canvas.addEventListener('pointerdown',e=>{
   if(mode!=='drag'||e.button!==0||camOnly(e)) return;
+  if(onArrow(e)) return;   // the arrows / squares take it (TransformControls)
   const j=hitMarker(e); if(!j) return;
   e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
   orbit.enabled=false; select(j);
-  const n=BODY.has(base(j.name))?'pelvis':j.name;
-  const start=wpos(joints[n]);
+  const start=wpos(j);
   plane.setFromNormalAndCoplanarPoint(orbitCam.getWorldDirection(v3()).negate(),start);
   const hit=ray.ray.intersectPlane(plane,v3())||start.clone();
-  drag={n,grab:hit.sub(start),pel:pelvis.position.clone(),startHit:hit.clone().add(start),
-    feet:{L:wpos(joints.ankle_L),R:wpos(joints.ankle_R)}};
+  drag=dragStart(j,start); drag.grab=hit.sub(start);
   canvas.style.cursor='grabbing';
 },true);
 canvas.addEventListener('pointermove',e=>{
   if(mode!=='drag') return;
   if(!drag){ if(!e.buttons) canvas.style.cursor=hitMarker(e)?'grab':''; return; }
   pointerRay(e); const p=ray.ray.intersectPlane(plane,v3()); if(!p) return;
-  if(drag.n==='pelvis'){
-    pelvis.position.copy(drag.pel).add(p.clone().sub(drag.startHit));
-    if($('plant').checked) for(const s of ['L','R']) ccd('ankle_'+s,['knee_'+s,'hip_'+s],drag.feet[s]);
-  }else{
-    const t=p.sub(drag.grab), ch=CHAIN[base(drag.n)];
-    if(ch) ccd(drag.n,ch.map(c=>c+(c==='chest'||c==='spine'||c==='neck'?'':side(drag.n))),t);
-  }
-  syncSliders();
+  dragTo(drag,p.sub(drag.grab));
 });
 function endDrag(e){ if(!drag) return; drag=null; orbit.enabled=!big; canvas.style.cursor=''; lastDrag=performance.now(); try{canvas.releasePointerCapture(e.pointerId);}catch(_){} }
 canvas.addEventListener('pointerup',endDrag); canvas.addEventListener('pointercancel',endDrag);
@@ -751,6 +781,7 @@ function loop(){
   const W=view.clientWidth, H=view.clientHeight;
   if(canvas.width!==Math.floor(W*renderer.getPixelRatio())||canvas.height!==Math.floor(H*renderer.getPixelRatio())) renderer.setSize(W,H,false);
   orbit.update();
+  if(tc.object===handle&&!tc.dragging) placeHandle();
   if($('aim').checked){ shotCam.lookAt(target($('aimT').value)); shotCam.rotation.z=roll*D; }
   shotCam.updateMatrixWorld();
   hCam.position.copy(shotCam.getWorldPosition(v3())); hCam.quaternion.copy(shotCam.getWorldQuaternion(new THREE.Quaternion()));
