@@ -100,7 +100,7 @@ body:not(.fold) #toast{display:none}
 <div class="btns" id="modes">
 <button data-m="drag" class="on">Drag joint</button><button data-m="joint">Rotate joint</button><button data-m="body">Move body</button><button data-m="bodyrot">Turn body</button><button data-m="cam">Move camera</button><button data-m="camrot">Rotate camera</button>
 </div>
-<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the middle dot of the hips to move the body; the dot between the shoulders bends the upper body; a shoulder dot moves only that shoulder (forward, back, a shrug); a hip dot tilts the hips (feet stay planted). Tap empty space to let go of a joint. The picked dot gets <b>arrows</b> (move along one line only) and <b>squares</b> (move flat, e.g. only forward/back and sideways). <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
+<p class="hint"><b>Drag joint</b>: grab any dot and pull it - the limb follows and stays attached (drag an elbow and the shoulder turns; drag a hand and the elbow bends). Grab the middle dot of the hips to move the body; the dot between the shoulders bends the upper body; a shoulder dot moves only that shoulder (forward, back, a shrug); a hip dot tilts the hips (feet stay planted). Tap empty space (outside the arrows / rings) to let go of a joint, then pick another. The picked dot gets <b>arrows</b> (move along one line only) and <b>squares</b> (move flat, e.g. only forward/back and sideways). <b>Rotate joint</b>: click a dot, then turn the coloured rings. Drag empty space to orbit the stage, scroll to zoom, right‑drag to pan.</p>
 <p class="hint"><b>Tablet / phone</b>: one finger turns the stage, two fingers pinch and slide. Once you've used a pen, <b>only the pen poses</b> - fingers and your resting hand move the camera and never touch the figure (tap the ✎ chip to switch that off). Pen side button + drag = slide the stage.</p>
 <label class="chk"><input type="checkbox" id="plant" checked> Feet stay planted when I drag the hips</label>
 <label class="chk"><input type="checkbox" id="armBody" checked> Arrows turn with the body (off: with the stage)</label>
@@ -576,9 +576,10 @@ canvas.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY,camOnly(e)]);
 canvas.addEventListener('pointerup',e=>{
   if(!down||big) return; const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]), fingerOnly=down[2]; down=null;
   if(moved>(e.pointerType==='mouse'?5:10)||performance.now()-lastDrag<150) return;
+  if(onHandles(e)) return;   // a tap on the rings / arrows / squares never picks what's behind them (Bell)
   const j=nearMarker(e);
   if(j){ if(!fingerOnly) select(j); }
-  else if(sel&&(mode==='drag'||mode==='joint')&&!onHandles(e)) select(null);   // a tap on empty space lets go of the joint
+  else if(sel&&(mode==='drag'||mode==='joint')) select(null);   // a tap on empty space lets go of the joint
 });
 /* is the pointer on the rings / arrows / squares? (TransformControls' own picking) */
 function onHandles(e){
@@ -587,12 +588,7 @@ function onHandles(e){
   tc.pointerHover({x:(e.clientX-r.left)/r.width*2-1,y:-((e.clientY-r.top)/r.height)*2+1,button:e.button});
   return !!tc.axis;
 }
-/* Rotate joint: a dot beats the rings - tapping another dot picks it, even when it sits inside the rings */
-canvas.addEventListener('pointerdown',e=>{
-  if(mode!=='joint'||e.button!==0||camOnly(e)||big) return;
-  const j=nearMarker(e); if(!j||j===sel) return;
-  e.stopImmediatePropagation(); e.preventDefault(); select(j); lastDrag=performance.now();
-},true);
+
 /* the dot under the mouse / the hovering pen grows a little: you see what you'll grab */
 let hov=null;
 function setHov(j){ if(hov===j) return; if(hov&&hov!==sel) hov.userData.marker.scale.setScalar(1); hov=j; if(j&&j!==sel) j.userData.marker.scale.setScalar(1.4); }
@@ -705,9 +701,8 @@ function inInset(p){ return p.x>inset.x&&p.x<inset.x+inset.w&&p.y>inset.y&&p.y<i
 function hitMarker(e){ pointerRay(e); return nearMarker(e); }
 canvas.addEventListener('pointerdown',e=>{
   if(mode!=='drag'||e.button!==0||camOnly(e)) return;
-  const j=hitMarker(e);   // another dot beats the arrows; on the picked dot itself the arrows win (its centre = free drag)
-  if((!j||j===sel)&&onArrow(e)) return;   // the arrows / squares take it (TransformControls)
-  if(!j) return;
+  if(onArrow(e)) return;   // the arrows / squares always win (the dot's own centre = free drag)
+  const j=hitMarker(e); if(!j) return;
   e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
   orbit.enabled=false; select(j);
   const start=wpos(j);
