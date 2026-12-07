@@ -60,7 +60,10 @@ textarea{width:100%;height:120px;background:#12151a;color:var(--ink);border:1px 
 #ov p{color:#ddd;margin:0}
 #status{color:var(--acc);font-size:12px;min-height:16px;margin:0 0 4px}
 input[type=text]{flex:1;min-width:120px;background:#12151a;color:var(--ink);border:1px solid #363d49;border-radius:7px;padding:7px 9px;font:14px Inter,sans-serif}
-#lib{display:grid;gap:6px;margin:8px 0}
+#lib,#brList{display:grid;gap:6px;margin:8px 0}
+#browser{border:1px solid var(--line);border-radius:10px;padding:8px;margin:8px 0;background:#181b21}
+#browser h3{font:500 13px Inter,sans-serif;margin:2px 0 0;color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
 .pose{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:center;background:#20252d;border:1px solid var(--line);border-radius:8px;padding:6px}
 .pose.cur{border-color:var(--acc)}
 .pose img{width:64px;height:64px;object-fit:contain;background:#111;border-radius:5px}
@@ -149,12 +152,21 @@ body:not(.fold) #toast{display:none}
 <label class="chk"><input type="checkbox" id="libCam" checked> Loading a pose also brings back its camera</label>
 <div id="lib"></div>
 <p class="hint" id="libEmpty">Nothing saved yet.</p>
-<div class="btns"><button id="libFile">Save poses to a file</button><button id="libOpen">Open a poses file…</button><input type="file" id="libFileIn" accept=".json,application/json" hidden></div>
+<div id="dirBox" hidden>
+ <div class="btns"><button id="dirPick">📁 Choose a poses folder…</button></div>
+ <div id="dirOn" hidden><p class="hint">📁 <b id="dirName"></b> - <span id="dirNote"></span></p>
+  <div class="btns"><button id="dirReconnect" hidden>Reconnect</button><button id="dirBrowse">Open the folder</button><button id="dirChange">Change</button><button id="dirStop">Stop</button></div></div>
+</div>
+<label class="chk" id="autoDlRow" hidden><input type="checkbox" id="autoDl"> Every save also saves the pose as its own file (Downloads)</label>
+<div class="btns"><button id="libOpen">Open pose files…</button><button id="libFile">Save all to one file</button><input type="file" id="libFileIn" accept=".json,application/json" multiple hidden></div>
+<div id="browser" hidden><h3 id="brTitle"></h3><div id="brList"></div><div class="btns"><button id="brAll">Add all to My poses</button><button id="brClose">Close</button></div></div>
 <div class="btns"><button id="libCopy">Copy all as code</button><button id="libPasteBtn">Add from code…</button></div>
 <div id="libPaste" hidden><textarea id="libCode" placeholder="Paste a pose code here"></textarea><div class="btns"><button id="libAdd">Add these poses</button><button id="libCancel">Cancel</button></div></div>
 <details class="help"><summary>About saving</summary>
 <ul><li>Saved poses live on this device; your work in progress is remembered anyway.</li>
-<li>Now and then <b>Save poses to a file</b> - that's your backup, and how you move them to the tablet, the phone or the Mac (open the file there). Poses you already have are skipped.</li></ul></details></section>
+<li><b>Mac / PC (Chrome, Edge)</b>: choose a <b>poses folder</b> once - every Save, Update and Rename writes that pose there as its own file ("Pose name.json"). <b>Open the folder</b> shows them all to pick from. Deleting a pose here keeps its file.</li>
+<li><b>Tablet / phone / Safari</b>: tick <b>Every save also saves the pose as its own file</b> - it lands in Downloads. <b>Open pose files…</b> lets you pick one or many of them and choose which to load or keep.</li>
+<li>The files work everywhere: copy them from the Mac to the tablet (or back) and open them there.</li></ul></details></section>
 
 <section data-k="presets"><h2>Pose presets</h2><div class="btns" id="poses"></div></section>
 
@@ -817,16 +829,16 @@ function saveLib(){ if(!store.set(K_LIB,lib)) status('Could not save - this brow
 $('savePose').onclick=()=>{
   const name=$('pname').value.trim()||'Pose '+(lib.length+1);
   const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,t:Date.now(),state:getState(),img:thumb()};
-  lib.unshift(p); current=p.id; $('pname').value=''; saveLib(); status('Saved “'+name+'”');
+  lib.unshift(p); current=p.id; $('pname').value=''; saveLib(); status('Saved “'+name+'”'); poseOut(p);
 };
 $('pname').addEventListener('keydown',e=>{ if(e.key==='Enter') $('savePose').click(); });
 $('lib').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b) return; const i=+b.dataset.i, p=lib[i]; if(!p) return;
   const a=b.dataset.a; if(a!=='del') delArm=null;
   if(a==='load'){ setState(p.state,$('libCam').checked); current=p.id; drawLib(); status('Loaded “'+p.name+'”'); }
-  if(a==='upd'){ p.state=getState(); p.t=Date.now(); p.img=thumb(); current=p.id; saveLib(); status('Updated “'+p.name+'”'); }
+  if(a==='upd'){ p.state=getState(); p.t=Date.now(); p.img=thumb(); current=p.id; saveLib(); status('Updated “'+p.name+'”'); poseOut(p); }
   if(a==='ren'){ const row=b.closest('.pose').querySelector('b'); const inp=document.createElement('input'); inp.type='text'; inp.value=p.name; row.replaceWith(inp); inp.focus(); inp.select();
-    const done=ok=>{ if(ok&&inp.value.trim()) p.name=inp.value.trim().slice(0,60); saveLib(); };
+    let fin=false; const done=ok=>{ if(fin) return; fin=true; const was=p.name; if(ok&&inp.value.trim()) p.name=inp.value.trim().slice(0,60); saveLib(); if(p.name!==was) poseOut(p); };
     inp.addEventListener('keydown',ev=>{ if(ev.key==='Enter') done(true); if(ev.key==='Escape') done(false); }); inp.addEventListener('blur',()=>done(true)); }
   if(a==='del'){ if(delArm===p.id){ lib.splice(i,1); delArm=null; if(current===p.id) current=null; saveLib(); status('Deleted “'+p.name+'”'); } else { delArm=p.id; drawLib(); } }
 });
@@ -864,10 +876,97 @@ $('libFile').onclick=async()=>{
   if(await download('Poses '+stamp()+'.json',new Blob([JSON.stringify({app:'pose-camera-director',v:1,poses:lib})],{type:'application/json'})))
     status('Saved '+lib.length+' pose(s) to a file - look in Downloads');
 };
+/* ---------- poses as their own files: a real folder on Mac / PC (Chrome, Edge), single files elsewhere ----------
+   A folder handle can't live in localStorage: it's kept in IndexedDB. After a restart the browser may ask for
+   the OK again (one tap on Reconnect; Chrome's installed app can offer "Allow on every visit"). */
+const FOLDERS=typeof window.showDirectoryPicker==='function';
+let dir=null, dirOk=false;
+const kv={db:null,
+  open(){ return this.db=this.db||new Promise((res,rej)=>{ const r=indexedDB.open('pcd',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); },
+  async get(k){ try{ const db=await this.open(); return await new Promise(res=>{ const q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>res(undefined); }); }catch(_){ return undefined; } },
+  async set(k,v){ try{ const db=await this.open(); await new Promise(res=>{ const tx=db.transaction('kv','readwrite'); const o=tx.objectStore('kv'); v===undefined?o.delete(k):o.put(v,k); tx.oncomplete=tx.onerror=()=>res(); }); }catch(_){} }};
+const safeName=n=>String(n).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/\s+/g,' ').replace(/^[.\s]+/,'').trim().slice(0,60)||'Pose';
+const poseJSON=p=>JSON.stringify({app:'pose-camera-director',v:1,pose:{id:p.id,name:p.name,t:p.t,state:p.state,img:p.img}});
+const K_AUTODL='pcd.autodl.v1';
+function posesIn(text){   // one pose file, an "all in one" file, or a plain list
+  const d=JSON.parse(text); const arr=d&&d.pose?[d.pose]:Array.isArray(d)?d:(d&&d.poses)||[];
+  return arr.filter(p=>p&&p.state&&p.state.joints).map(p=>({...p,id:p.id||Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:String(p.name||'Pose').slice(0,60)}));
+}
+async function dirAllowed(ask){
+  if(!dir) return dirOk=false; const o={mode:'readwrite'};
+  try{ if(await dir.queryPermission(o)==='granted') return dirOk=true; if(ask&&await dir.requestPermission(o)==='granted') return dirOk=true; }catch(_){}
+  return dirOk=false;
+}
+async function samePose(f,id){ try{ return posesIn(await (await (await dir.getFileHandle(f)).getFile()).text()).some(q=>q.id===id); }catch(_){ return false; } }
+async function exists(f){ try{ await dir.getFileHandle(f); return true; }catch(_){ return false; } }
+async function writePose(p){   // "<name>.json"; a renamed pose replaces its old file; another pose's file is never overwritten
+  if(!(await dirAllowed(true))){ drawDir(); return false; }
+  try{
+    const b=safeName(p.name); let f=b+'.json';
+    for(let i=2;(await exists(f))&&!(await samePose(f,p.id));i++) f=b+' ('+i+').json';
+    if(p.file&&p.file!==f&&(await samePose(p.file,p.id))) await dir.removeEntry(p.file).catch(()=>{});
+    const w=await (await dir.getFileHandle(f,{create:true})).createWritable(); await w.write(poseJSON(p)); await w.close();
+    p.file=f; store.set(K_LIB,lib); return true;
+  }catch(e){ status('Could not write into the folder'); return false; }
+}
+/* after Save / Update / Rename the pose also goes out as its own file */
+async function poseOut(p){
+  if(dir){ if(await writePose(p)) status('Saved “'+p.name+'” - also in 📁 '+dir.name); }
+  else if(!FOLDERS&&$('autoDl').checked) download(safeName(p.name)+'.json',new Blob([poseJSON(p)],{type:'application/json'}));
+}
+function drawDir(){
+  $('dirBox').hidden=!FOLDERS; $('autoDlRow').hidden=FOLDERS;
+  if(!FOLDERS) return;
+  $('dirPick').parentElement.hidden=!!dir; $('dirOn').hidden=!dir;
+  if(dir){ $('dirName').textContent=dir.name; $('dirReconnect').hidden=dirOk; $('dirBrowse').hidden=!dirOk;
+    $('dirNote').textContent=dirOk?'every save is written there as its own file.':'needs your OK again - tap Reconnect.'; }
+}
+async function chooseDir(){
+  try{
+    const h=await window.showDirectoryPicker({id:'poses',mode:'readwrite',startIn:'documents'});
+    dir=h; await kv.set('dir',h); await dirAllowed(true);
+    let n=0; for(const p of lib){ delete p.file; if(await writePose(p)) n++; }
+    drawDir(); status('📁 '+h.name+': '+n+' pose(s) written - every save goes there now');
+  }catch(e){ if(e&&e.name==='AbortError') return; status('Folders don\'t work here - use the installed app in Chrome or Edge'); }
+}
+$('dirPick').onclick=$('dirChange').onclick=chooseDir;
+$('dirReconnect').onclick=async()=>{ if(await dirAllowed(true)) status('📁 '+dir.name+' connected'); drawDir(); };
+$('dirStop').onclick=async()=>{ dir=null; dirOk=false; await kv.set('dir',undefined); lib.forEach(p=>delete p.file); store.set(K_LIB,lib); drawDir(); status('Not saving into a folder any more - the files stay where they are'); };
+$('dirBrowse').onclick=async()=>{
+  if(!(await dirAllowed(true))){ drawDir(); return; }
+  const found=[]; for await(const [n,h] of dir.entries()) if(h.kind==='file'&&/\.json$/i.test(n)){ try{ found.push(...posesIn(await (await h.getFile()).text())); }catch(_){} }
+  showBrowser('📁 '+dir.name,found);
+};
+$('autoDl').onchange=()=>store.set(K_AUTODL,$('autoDl').checked);
+function startFiles(){
+  $('autoDl').checked=!!store.get(K_AUTODL,false);
+  if(FOLDERS) kv.get('dir').then(async h=>{ if(h){ dir=h; await dirAllowed(false); } drawDir(); }); else drawDir();
+}
+/* picking poses out of a folder or out of files: Load (onto the stage) or keep (into My poses) */
+let brItems=[];
+function showBrowser(title,items){
+  const seen=new Set(); brItems=items.filter(p=>!seen.has(p.id)&&seen.add(p.id)).sort((a,b)=>(b.t||0)-(a.t||0));
+  $('brTitle').textContent=title+' - '+brItems.length+' pose(s)'; $('browser').hidden=false; drawBrowser(); $('browser').scrollIntoView({block:'nearest'});
+}
+function drawBrowser(){
+  const have=new Set(lib.map(p=>p.id));
+  $('brList').innerHTML=brItems.length?brItems.map((p,i)=>`<div class="pose"><img src="${typeof p.img==='string'&&p.img.startsWith('data:image/')?p.img:''}" alt=""><div><b title="${esc(p.name)}">${esc(p.name)}</b><small>${p.t?when(p.t):''}</small>
+    <div class="btns"><button data-a="load" data-i="${i}">Load</button><button data-a="keep" data-i="${i}" ${have.has(p.id)?'disabled':''}>${have.has(p.id)?'In My poses':'+ My poses'}</button></div></div></div>`).join('')
+    :'<p class="hint">No pose files here.</p>';
+  $('brAll').hidden=!brItems.some(p=>!have.has(p.id));
+}
+$('brList').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const p=brItems[+b.dataset.i]; if(!p) return;
+  if(b.dataset.a==='load'){ setState(p.state,$('libCam').checked); status('Loaded “'+p.name+'”'); }
+  if(b.dataset.a==='keep'){ addPoses([{...p}]); drawBrowser(); } };
+$('brAll').onclick=()=>{ addPoses(brItems.map(p=>({...p}))); drawBrowser(); };
+$('brClose').onclick=()=>$('browser').hidden=true;
 $('libOpen').onclick=()=>$('libFileIn').click();
 $('libFileIn').onchange=async e=>{
-  const f=e.target.files[0]; e.target.value=''; if(!f) return;
-  try{ const d=JSON.parse(await f.text()); addPoses(Array.isArray(d)?d:d.poses); }catch(_){ status('That file isn\'t a poses file'); }
+  const files=[...e.target.files]; e.target.value=''; if(!files.length) return;
+  const found=[]; let bad=0;
+  for(const f of files){ try{ found.push(...posesIn(await f.text())); }catch(_){ bad++; } }
+  if(!found.length) return status('No poses in '+(files.length>1?'those files':'that file'));
+  showBrowser(files.length>1?files.length+' files':files[0].name,found); if(bad) status(bad+' file(s) weren\'t pose files');
 };
 /* every section folds: tap its heading; which ones are folded is remembered */
 const K_SEC='pcd.sections.v1';
@@ -888,7 +987,7 @@ function startMemory(){
   if(m&&m.state){ setState(m.state,true); if(m.orbit){ orbitCam.position.fromArray(m.orbit.pos); orbit.target.fromArray(m.orbit.target); } current=m.current||null; status('Welcome back - your last pose is here'); }
   const pn=store.get(K_PEN,null); if(pn) setPen(!!pn.seen,pn.only!==false);
   if(store.get(K_FOLD,false)&&!NARROW.matches) document.body.classList.add('fold');
-  snap=JSON.stringify(getState()); drawLib(); setInterval(settle,300);
+  snap=JSON.stringify(getState()); drawLib(); startFiles(); setInterval(settle,300);
   addEventListener('pagehide',()=>{ pressing=false; drag=null; settle(); store.set(K_NOW,{state:getState(),orbit:{pos:orbitCam.position.toArray(),target:orbit.target.toArray()},current}); });
 }
 
